@@ -170,7 +170,8 @@ namespace TES3 {
 		bool removeCustomAnim(std::string_view name);
 		void resetCustomAnims();
 
-		std::vector<SequenceGroup> getKeyframeSources() const;
+		std::span<SequenceGroup> getKeyframeSources();
+		std::span<SequenceGroup> getVanillaKeyframeSources();
 		std::reference_wrapper<decltype(customAnimDefinitions)> getAnimationDefinitions();
 
 		static void patch();

@@ -89,7 +89,7 @@ namespace mwse::lua {
 			usertypeDefinition["animGroupLayerIndices"] = sol::readonly_property(&TES3::AnimationData::getAnimGroupSourceIndices);
 			usertypeDefinition["approxRootTravelDistances"] = sol::readonly_property(&TES3::AnimationData::getApproxRootTravelSpeeds);
 			usertypeDefinition["currentAnimGroupLayers"] = sol::readonly_property(&TES3::AnimationData::getCurrentAnimGroupSources);
-			usertypeDefinition["keyframeLayers"] = sol::readonly_property(&TES3::AnimationData::getKeyframeSources);
+			usertypeDefinition["keyframeLayers"] = sol::readonly_property(&TES3::AnimationData::getVanillaKeyframeSources);
 			usertypeDefinition["modelRootNode"] = &TES3::AnimationData::movementRootNode;
 			usertypeDefinition["nextLoopCounts"] = &TES3::AnimationData::nextLoopCount;
 			usertypeDefinition["playAnimationGroupForIndex"] = &TES3::AnimationData::playAnimationGroupForSection;

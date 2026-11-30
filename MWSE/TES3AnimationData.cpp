@@ -15,6 +15,8 @@ namespace TES3 {
 	constexpr int VanillaSourceCount = 3;
 	constexpr int BaseAnimSourceIndex = 2;
 	constexpr int BodySectionCount = 3;
+	// The engine reads a group's source index as a signed byte, so 127 is the last usable index.
+	constexpr int MaxSourceCount = 128;
 	constexpr float fixedPointSpeedScale = 256.0f;
 
 	//
@@ -265,6 +267,9 @@ namespace TES3 {
 		::new (&namedGroups) decltype(namedGroups);
 		::new (&temporarySwitchedGroups) decltype(temporarySwitchedGroups);
 
+		// Lua holds references to the elements of customSources, so it must never reallocate.
+		customSources.reserve(MaxSourceCount);
+
 		// Ensure there are 3 initial sources to match vanilla.
 		// customSources elements are zeroed by the SequenceGroup ctor.
 		customSources.resize(VanillaSourceCount);
@@ -335,7 +340,11 @@ namespace TES3 {
 	}
 
 	bool AnimationData::setSourceKeyframes(KeyframeDefinition* kfData, int sourceIndex, bool isBiped) {
-		if (sourceIndex < 0 || size_t(sourceIndex) >= customAnimDefinitions.size()) {
+		if (sourceIndex < 0 || sourceIndex >= MaxSourceCount) {
+			return false;
+		}
+
+		if (size_t(sourceIndex) >= customAnimDefinitions.size()) {
 			// Allocate space for the new source. The engine will write to the sequence group for the source.
 			customAnimDefinitions.resize(sourceIndex + 1);
 			customSources.resize(sourceIndex + 1);
@@ -709,6 +718,11 @@ namespace TES3 {
 			return false;
 		}
 
+		// Refuse the source before anything changes. The failure path below removes the last slot.
+		if (customAnimDefinitions.size() >= size_t(MaxSourceCount)) {
+			return false;
+		}
+
 		// Call source setup function that will add to customAnimDefinitions and customSources.
 		int sourceIndex = customAnimDefinitions.size();
 		bool isBiped = customSources[BaseAnimSourceIndex].upper != nullptr;
@@ -850,10 +864,12 @@ namespace TES3 {
 		reactivateSources();
 	}
 
-	std::vector<AnimationData::SequenceGroup> AnimationData::getKeyframeSources() const {
-		// Returned by value: customSources reallocates when a custom animation is added, which would leave
-		// element references handed to Lua dangling.
+	std::span<AnimationData::SequenceGroup> AnimationData::getKeyframeSources() {
 		return customSources;
+	}
+
+	std::span<AnimationData::SequenceGroup> AnimationData::getVanillaKeyframeSources() {
+		return { customSources.data(), size_t(VanillaSourceCount) };
 	}
 
 	std::reference_wrapper<decltype(AnimationData::customAnimDefinitions)> AnimationData::getAnimationDefinitions() {
