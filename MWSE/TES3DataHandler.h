@@ -274,6 +274,35 @@ namespace TES3 {
 
 		bool objectExists(std::string_view id);
 
+		//
+		// The lock of the object list (list). The main thread and the loader thread both write the list.
+		//
+
+		// Holds the lock for its scope when `collection` is the object list, and nothing otherwise: exclusive for a
+		// writer of the list, shared for a walk of the list on the loader thread.
+		class ObjectListLock {
+		public:
+			enum class Access { Exclusive, Shared };
+
+			ObjectListLock(const void* collection, Access access);
+			~ObjectListLock();
+
+			ObjectListLock(const ObjectListLock&) = delete;
+			ObjectListLock& operator=(const ObjectListLock&) = delete;
+
+		private:
+			static SRWLOCK listLock;
+
+			bool held;
+			Access access;
+		};
+
+		static bool isObjectList(const void* collection);
+
+		// Empties the object list under its lock and returns its last object. The objects keep their links, so the
+		// caller can walk the chain back from the last object and delete them with no lock held.
+		Object* detachObjectList();
+
 		// Wrapper around resolveObject that enforces type.
 		template <typename T>
 		T* resolveObjectByType(std::string_view id) {

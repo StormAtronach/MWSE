@@ -1148,6 +1148,52 @@ namespace TES3 {
 		return resolveObject(id.data()) != nullptr;
 	}
 
+	SRWLOCK NonDynamicData::ObjectListLock::listLock = SRWLOCK_INIT;
+
+	NonDynamicData::ObjectListLock::ObjectListLock(const void* collection, Access access) :
+		held(isObjectList(collection)),
+		access(access)
+	{
+		if (!held) {
+			return;
+		}
+
+		if (access == Access::Exclusive) {
+			AcquireSRWLockExclusive(&listLock);
+		}
+		else {
+			AcquireSRWLockShared(&listLock);
+		}
+	}
+
+	NonDynamicData::ObjectListLock::~ObjectListLock() {
+		if (!held) {
+			return;
+		}
+
+		if (access == Access::Exclusive) {
+			ReleaseSRWLockExclusive(&listLock);
+		}
+		else {
+			ReleaseSRWLockShared(&listLock);
+		}
+	}
+
+	bool NonDynamicData::isObjectList(const void* collection) {
+		const auto dataHandler = DataHandler::get();
+		const auto nonDynamicData = dataHandler ? dataHandler->nonDynamicData : nullptr;
+		return nonDynamicData && collection && collection == nonDynamicData->list;
+	}
+
+	Object* NonDynamicData::detachObjectList() {
+		ObjectListLock lock(list, ObjectListLock::Access::Exclusive);
+		const auto last = list->tail;
+		list->count = 0;
+		list->head = nullptr;
+		list->tail = nullptr;
+		return last;
+	}
+
 	//
 	// DataHandler::ExteriorCellData
 	//
