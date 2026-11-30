@@ -239,11 +239,12 @@ namespace TES3 {
 		AnimationGroup* lastGroup;
 		std::vector<AnimationGroup*> activeAnimGroups;
 		std::vector<AnimationGroup*> expireGroups;
-		Creature* matchedCreature;
+		std::optional<Creature*> matchedCreature; // Empty before the search. Null when no creature matches.
 
-		TextKeyParser(KeyframeDefinition* _kfData) : kfData(_kfData), firstGroup(nullptr), lastGroup(nullptr), matchedCreature(nullptr) {}
+		TextKeyParser(KeyframeDefinition* _kfData) : kfData(_kfData), firstGroup(nullptr), lastGroup(nullptr) {}
 
 		int parse(NI::Sequence* sequence, const char* meshPath);
+		Creature* getMatchedCreature();
 		void parseNoteAction(float time, std::string_view noteKey, std::string_view noteValue);
 		void parseNoteSound(float time, std::string_view noteKey, std::string_view noteValue);
 		void parseNoteLuaEvent(float time, std::string_view noteKey, std::string_view noteValue);
@@ -261,19 +262,6 @@ namespace TES3 {
 	const auto TES3_animActionTextByActionClass = reinterpret_cast<const char**>(0x78ABC8);
 
 	int TextKeyParser::parse(NI::Sequence* sequence, const char* meshPath) {
-		// Find creature for soundgens by matching meshPath.
-		auto records = DataHandler::get()->nonDynamicData;
-		matchedCreature = nullptr;
-		for (auto iterObject : *records->list) {
-			if (iterObject->objectType == ObjectType::Creature) {
-				auto creatureMeshPath = iterObject->getModelPath();
-				if (_stricmp(creatureMeshPath, meshPath) == 0) {
-					matchedCreature = static_cast<Creature*>(iterObject);
-					break;
-				}
-			}
-		}
-
 		// Currently active animations.
 		// Animation notes can overlap multiple anims, but only for action classes 0-2.
 		AnimationGroup* lastAnimGroup = nullptr;
@@ -382,6 +370,32 @@ namespace TES3 {
 		// Write to output pointer before finishing.
 		kfData->animationGroups = firstGroup;
 		return groupCount;
+	}
+
+	Creature* TextKeyParser::getMatchedCreature() {
+		if (matchedCreature.has_value()) {
+			return matchedCreature.value();
+		}
+
+		// Find creature for soundgens by matching the mesh path.
+		// The parse can run on the loader thread, so the walk holds the object list's lock.
+		auto records = DataHandler::get()->nonDynamicData;
+		Creature* creature = nullptr;
+		{
+			NonDynamicData::ObjectListLock lock(records->list, NonDynamicData::ObjectListLock::Access::Shared);
+			for (auto iterObject : *records->list) {
+				if (iterObject->objectType == ObjectType::Creature) {
+					auto creatureMeshPath = iterObject->getModelPath();
+					if (_stricmp(creatureMeshPath, kfData->filename) == 0) {
+						creature = static_cast<Creature*>(iterObject);
+						break;
+					}
+				}
+			}
+		}
+
+		matchedCreature = creature;
+		return creature;
 	}
 
 	void TextKeyParser::parseNoteAction(float time, std::string_view noteKey, std::string_view noteValue) {
@@ -590,7 +604,7 @@ namespace TES3 {
 			);
 			if (iterSoundGenName != TES3_soundGenGenericNamesEnd) {
 				int index = iterSoundGenName - TES3_soundGenGenericNames;
-				matchedSound = records->getSoundGeneratorSound(matchedCreature, index);
+				matchedSound = records->getSoundGeneratorSound(getMatchedCreature(), index);
 			}
 		}
 		else { // noteKey is "Sound"

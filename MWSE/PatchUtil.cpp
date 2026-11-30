@@ -2208,27 +2208,32 @@ namespace mwse::patch {
 	}
 
 	static TES3::Object* __fastcall PatchEntityListInsertAfter(se::LinkedObjectList<TES3::Object>* self, DWORD, TES3::Object* insertAfter, TES3::Object* item) {
-		item->previousInCollection = insertAfter;
-		if (insertAfter) {
-			item->nextInCollection = insertAfter->nextInCollection;
-			if (insertAfter->nextInCollection) {
-				insertAfter->nextInCollection->previousInCollection = item;
+		{
+			TES3::NonDynamicData::ObjectListLock lock(self, TES3::NonDynamicData::ObjectListLock::Access::Exclusive);
+
+			// The item's links and its list are stored before the item is linked in, so a walk on another thread sees a
+			// complete item.
+			item->previousInCollection = insertAfter;
+			item->nextInCollection = insertAfter ? insertAfter->nextInCollection : nullptr;
+			item->owningCollection.asGenericList = self;
+			MemoryBarrier();
+
+			if (item->nextInCollection) {
+				item->nextInCollection->previousInCollection = item;
 			}
-			insertAfter->nextInCollection = item;
-		}
-		else {
-			item->nextInCollection = nullptr;
-		}
+			if (insertAfter) {
+				insertAfter->nextInCollection = item;
+			}
 
-		if (!item->nextInCollection) {
-			self->tail = item;
-		}
-		if (!item->previousInCollection) {
-			self->head = item;
-		}
+			if (!item->nextInCollection) {
+				self->tail = item;
+			}
+			if (!item->previousInCollection) {
+				self->head = item;
+			}
 
-		++self->count;
-		item->owningCollection.asGenericList = self;
+			++self->count;
+		}
 
 		if (item->objectType == TES3::ObjectType::Reference && isCellReferenceList(self)) {
 			ReferenceTracker::trackReferenceForLookup(static_cast<TES3::Reference*>(item));
@@ -2241,6 +2246,8 @@ namespace mwse::patch {
 		if (item->objectType == TES3::ObjectType::Reference && isCellReferenceList(self)) {
 			ReferenceTracker::untrackReferenceForLookup(static_cast<TES3::Reference*>(item));
 		}
+
+		TES3::NonDynamicData::ObjectListLock lock(self, TES3::NonDynamicData::ObjectListLock::Access::Exclusive);
 
 		if (item == self->head) {
 			self->head = item->nextInCollection;
@@ -2257,6 +2264,30 @@ namespace mwse::patch {
 
 		item->owningCollection.asReferenceList = nullptr;
 		--self->count;
+	}
+
+	// The engine's EntityList::clear: each object is deleted from the last back, then the list is emptied. The object
+	// list is first detached under its lock, and its objects are then deleted with no lock held.
+	static void __fastcall PatchEntityListClear(se::LinkedObjectList<TES3::Object>* self, DWORD) {
+		if (TES3::NonDynamicData::isObjectList(self)) {
+			auto object = TES3::DataHandler::get()->nonDynamicData->detachObjectList();
+			while (object) {
+				const auto previous = object->previousInCollection;
+				object->vTable.base->deleting_dtor(object, true);
+				object = previous;
+			}
+			return;
+		}
+
+		while (self->tail) {
+			const auto object = self->tail;
+			const auto previous = object->previousInCollection;
+			object->vTable.base->deleting_dtor(object, true);
+			self->tail = previous;
+		}
+		self->count = 0;
+		self->head = nullptr;
+		self->tail = nullptr;
 	}
 
 	const auto TES3_Cell_static_loadReference = reinterpret_cast<bool(__cdecl*)(TES3::Reference*, TES3::GameFile*, bool, bool, TES3::Cell*)>(0x4DE380);
@@ -2560,6 +2591,7 @@ namespace mwse::patch {
 		// Patch: Implement map-based lookup of references.
 		genJumpUnprotected(0x4F19F0, reinterpret_cast<DWORD>(PatchEntityListInsertAfter), 0x5);
 		genJumpUnprotected(0x4F19A0, reinterpret_cast<DWORD>(PatchEntityListRemove), 0x5);
+		genJumpUnprotected(0x4F1A60, reinterpret_cast<DWORD>(PatchEntityListClear), 0x5);
 		genCallEnforced(0x4A43A5, 0x4B8F50, reinterpret_cast<DWORD>(PatchRecordsHandlerFindFirstInstanceOfObjectId));
 		genCallEnforced(0x4F8FBB, 0x4B8F50, reinterpret_cast<DWORD>(PatchRecordsHandlerFindFirstInstanceOfObjectId));
 		genCallEnforced(0x4FA93D, 0x4B8F50, reinterpret_cast<DWORD>(PatchRecordsHandlerFindFirstInstanceOfObjectId));
