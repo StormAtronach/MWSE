@@ -4814,8 +4814,11 @@ namespace mwse::lua {
 			// Add animation, which may exist already.
 			animData->addCustomAnim(kfData);
 			// Make actor use this animation.
-			animData->applyCustomAnim(kfData->filename);
+			const bool applied = animData->applyCustomAnim(kfData->filename);
 			meshData->releaseKeyframes(kfData);
+			if (!applied) {
+				throw std::logic_error("Animation file failed to load.");
+			}
 		}
 		else {
 			// Reset animations to default without unloading them.

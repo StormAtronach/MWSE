@@ -1,10 +1,14 @@
 return {
 	type = "function",
-	description = [[Loads an animation and uses it to override existing animations on an actor. Animation groups present in the file will replace the actor's animation groups. The actor's model must be already loaded into memory to have its animations modified. The overridden animations only persist until the actor is unloaded.
+	description = [[Loads an animation file and applies its animation groups over the actor's current groups. Groups that aren't in the file keep their current animation, which can come from a custom file that was loaded earlier. The actor's model must be already loaded into memory to have its animations modified. The changes only persist until the actor is unloaded.
 
-Calling this more than once will remove the previous animation override before loading the new animation. Therefore, if applying animations to the player, you should call this before every playAnimation so that different animation mods can co-exist. For NPCs under your mod's control, you only need to do it when the player enters the cell containing the NPC.
+Calling this again with another file doesn't remove the earlier files. If several files have the same group, the file from the latest call is used. Calling this again with a file that is already loaded applies its groups again. If applying animations to the player, you should call this before every playAnimation so that your file's groups are used, even if another mod loaded the same groups. For NPCs under your mod's control, you only need to do it when the player enters the cell containing the NPC.
 
-Calling this without a file argument will reset the reference's animations to default.]],
+An actor can have up to 125 custom animation files. Files are not removed from this count until the actor is unloaded.
+
+This raises an error if the file can't be loaded, has no animation groups, can't be set up for this actor, or would exceed the limit. Not every mismatch between a file and a skeleton is detected.
+
+Calling this without a file argument resets the groups in the actor's default animation files. This also affects groups changed by other mods. Groups that are only in custom files don't change. Named animations stay available. The actor's skeleton and visible model don't change.]],
 	arguments = {{
 		name = "params",
 		type = "table",
