@@ -316,6 +316,21 @@ Direct access to the actor's chameleon effect attribute.
 
 ***
 
+### `collisionGroup`
+<div class="search_terms" style="display: none">collisiongroup</div>
+
+*Read-only*. 
+!!! warning
+	This part of the API isn't fully understood yet and thus is considered experimental. That means that there can be breaking changes requiring the code using this part of the API to be rewritten. The MWSE team will not make any effort to keep backward compatibility with the mods using experimental APIs.
+
+ Access to the collision group the game engine tests this mobile against.
+
+**Returns**:
+
+* `result` ([niCollisionGroup](../types/niCollisionGroup.md))
+
+***
+
 ### `combat`
 <div class="search_terms" style="display: none">combat</div>
 

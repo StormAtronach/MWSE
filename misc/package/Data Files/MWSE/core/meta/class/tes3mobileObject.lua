@@ -9,6 +9,11 @@
 --- @field boundSize2D tes3vector2 A vector that shows the size of the bounding box in X and Y directions. `boundSize` is a convenience property that exposes the bounding in 3 dimensions.
 --- @field cellX number *Read-only*. The X grid coordinate of the cell the mobile is in.
 --- @field cellY number *Read-only*. The Y grid coordinate of the cell the mobile is in.
+--- @field collisionGroup niCollisionGroup *Read-only*. 
+--- !!! warning
+--- 	This part of the API isn't fully understood yet and thus is considered experimental. That means that there can be breaking changes requiring the code using this part of the API to be rewritten. The MWSE team will not make any effort to keep backward compatibility with the mods using experimental APIs.
+--- 
+---  Access to the collision group the game engine tests this mobile against.
 --- @field dynamicLightingValid boolean If `true`, the mobile's dynamic light data is valid. This flag is unset when a lighting update is needed.
 --- @field flags integer Access to the root mobile object flags, represented as an integer. Should not be accessed directly.
 --- @field height number The height of the mobile above the ground.
