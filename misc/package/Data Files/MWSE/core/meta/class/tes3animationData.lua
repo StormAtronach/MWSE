@@ -33,7 +33,7 @@
 --- @field headLookTargetAngleZ number The target local Z-axis rotation for procedural head tracking, in radians. The animation update eases `headLookAngleZ` toward this value, then clears the target for the next update.
 --- @field headMorphTiming number The timing offset of the head morph controller. Used to select either blinking or lipsync animations. Actively updated by the animation system during blinking or voiceovers. Timing is specific to the current head model.
 --- @field headNode niBSAnimationNode|niBSParticleNode|niBillboardNode|niCollisionSwitch|niNode|niSortAdjustNode|niSwitchNode 
---- @field keyframeSources tes3animationDataSequenceGroup[] *Read-only*. The sequence groups of each animation source applied to this actor. The first three entries are the vanilla animation sources, and any additional entries are custom animation sources. Each sequence group holds the sequences for the lower, upper, and left arm body sections.
+--- @field keyframeSources tes3animationDataSequenceGroup[] *Read-only*. The sequence groups of each animation source applied to this actor. The first three entries are the vanilla animation sources, and any additional entries are custom animation sources. Each sequence group holds the sequences for the lower, upper, and left arm body sections. The entries are only valid while the actor's animation data exists, so don't keep them after the actor is unloaded. The length doesn't change after you read this property. Read the property again after loading a new animation.
 --- @field lipsyncLevel number This value indicates whether the NPC is speaking or not. The table below describes the relationship.
 --- 
 --- Value      | Behavior
@@ -67,6 +67,14 @@ function tes3animationData:getReference() end
 --- @param startFlag tes3.animationStartFlag A flag for starting the group with, using [`tes3.animationStartFlag`](https://mwse.github.io/MWSE/references/animation-start-flags/) constants.
 --- @param loopCount number If provided, the animation will repeat its loop section a given number of times. To make an animation play through once, set loopCount = 0, while -1 is used for infinite looping.
 function tes3animationData:playAnimationGroup(animationGroup, startFlag, loopCount) end
+
+--- Use `playAnimationGroupForSection` instead.
+--- @deprecated
+--- @param animationGroup tes3.animationGroup The animation group to play. A value from [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) namespace.
+--- @param triIndex tes3.animationBodySection The body section on which to play the animation. A value from [`tes3.animationBodySection`](https://mwse.github.io/MWSE/references/animation-body-sections/) namespace.
+--- @param startFlag tes3.animationStartFlag A flag for starting the group with, using [`tes3.animationStartFlag`](https://mwse.github.io/MWSE/references/animation-start-flags/) constants.
+--- @param loopCount number If provided, the animation will repeat its loop section a given number of times. To make an animation play through once, set loopCount = 0, while -1 is used for infinite looping.
+function tes3animationData:playAnimationGroupForIndex(animationGroup, triIndex, startFlag, loopCount) end
 
 --- This method plays an animation group on the provided body section of related actor, invoking the `playGroup` event.
 --- @param animationGroup tes3.animationGroup The animation group to play. A value from [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) namespace.

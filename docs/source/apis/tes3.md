@@ -3489,11 +3489,15 @@ local objectIterator = tes3.iterateObjects(filter)
 ### `tes3.loadAnimation`
 <div class="search_terms" style="display: none">loadanimation</div>
 
-Loads an animation and uses it to override existing animations on an actor. Animation groups present in the file will replace the actor's animation groups. The actor's model must be already loaded into memory to have its animations modified. The overridden animations only persist until the actor is unloaded.
+Loads an animation file and applies its animation groups over the actor's current groups. Groups that aren't in the file keep their current animation, which can come from a custom file that was loaded earlier. The actor's model must be already loaded into memory to have its animations modified. The changes only persist until the actor is unloaded.
 
-Calling this more than once will remove the previous animation override before loading the new animation. Therefore, if applying animations to the player, you should call this before every playAnimation so that different animation mods can co-exist. For NPCs under your mod's control, you only need to do it when the player enters the cell containing the NPC.
+Calling this again with another file doesn't remove the earlier files. If several files have the same group, the file from the latest call is used. Calling this again with a file that is already loaded applies its groups again. If applying animations to the player, you should call this before every playAnimation so that your file's groups are used, even if another mod loaded the same groups. For NPCs under your mod's control, you only need to do it when the player enters the cell containing the NPC.
 
-Calling this without a file argument will reset the reference's animations to default.
+An actor can have up to 125 custom animation files. Files are not removed from this count until the actor is unloaded.
+
+This raises an error if the file can't be loaded, has no animation groups, can't be set up for this actor, or would exceed the limit. Not every mismatch between a file and a skeleton is detected.
+
+Calling this without a file argument resets the groups in the actor's default animation files. This also affects groups changed by other mods. Groups that are only in custom files don't change. Named animations stay available. The actor's skeleton and visible model don't change.
 
 ```lua
 tes3.loadAnimation({ reference = ..., file = ... })
@@ -3896,13 +3900,13 @@ tes3.playAnimation({ reference = ..., group = ..., lower = ..., upper = ..., shi
 
 * `params` (table)
 	* `reference` ([tes3mobileActor](../types/tes3mobileActor.md), [tes3reference](../types/tes3reference.md), string): The reference that will play the animation.
-	* `group` ([tes3.animationGroup](../references/animation-groups.md)): *Optional*. The animation group id to start playing -- a value from 0 to 149. Applies the animation to the whole body. Maps to [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) constants.
-	* `lower` ([tes3.animationGroup](../references/animation-groups.md)): *Optional*. Sets the animation group id for the lower body. This is used to combine different animations for each body section. Maps to [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) constants.
-	* `upper` ([tes3.animationGroup](../references/animation-groups.md)): *Optional*. Sets the animation group id for the upper body. This is used to combine different animations for each body section. Maps to [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) constants.
-	* `shield` ([tes3.animationGroup](../references/animation-groups.md)): *Optional*. Sets the animation group id for the shield arm. This is used to combine different animations for each body section. Maps to [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) constants.
+	* `group` ([tes3.animationGroup](../references/animation-groups.md), string): *Optional*. The animation group to start playing. Applies the animation to the whole body. This is either an id from 0 to 149, which maps to [`tes3.animationGroup`](https://mwse.github.io/MWSE/references/animation-groups/) constants, or the name of a named animation from a custom file loaded on this reference. Names ignore upper and lower case. Standard group names can't be used. A name that isn't loaded on this reference raises an error.
+	* `lower` ([tes3.animationGroup](../references/animation-groups.md), string): *Optional*. Sets the animation group id or named animation for the lower body. This is used to combine different animations for each body section. Accepts the same values as `group`.
+	* `upper` ([tes3.animationGroup](../references/animation-groups.md), string): *Optional*. Sets the animation group id or named animation for the upper body. This is used to combine different animations for each body section. Accepts the same values as `group`.
+	* `shield` ([tes3.animationGroup](../references/animation-groups.md), string): *Optional*. Sets the animation group id or named animation for the shield arm. This is used to combine different animations for each body section. Accepts the same values as `group`.
 	* `startFlag` ([tes3.animationStartFlag](../references/animation-start-flags.md)): *Default*: `tes3.animationStartFlag.immediate`. A flag for starting the group with, using [`tes3.animationStartFlag`](https://mwse.github.io/MWSE/references/animation-start-flags/) constants.
 	* `loopCount` (number): *Default*: `-1`. If provided, the animation will repeat its loop section a given number of times. To make an animation play through once, set loopCount = 0. Defaults to infinite looping.
-	* `mesh` (string): *Optional*. You can also use [`tes3.loadAnimation`](https://mwse.github.io/MWSE/apis/tes3/#tes3loadanimation) to reset loaded animations to default.
+	* `mesh` (string): *Optional*. An animation file to load and apply before playing. Its groups are added in the same way as with the `file` parameter of [`tes3.loadAnimation`](https://mwse.github.io/MWSE/apis/tes3/#tes3loadanimation), so earlier custom files aren't removed. This raises an error if the file can't be loaded or has no animation groups. It doesn't raise an error if the file can't be set up for this actor or would exceed the limit of custom files. In that case the groups aren't changed, but a named animation that isn't loaded still raises an error. You can also use `tes3.loadAnimation` to reset the groups in the actor's default animation files.
 
 ***
 
