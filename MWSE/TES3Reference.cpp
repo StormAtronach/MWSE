@@ -589,6 +589,7 @@ namespace TES3 {
 			if (worldController->mobManager->processManager) {
 				worldController->mobManager->processManager->cleanupCollisionReferences(this);
 			}
+			worldController->mobManager->removeMovingProp(this);
 		}
 
 		// Clean up active projectiles fired by this mobile.
