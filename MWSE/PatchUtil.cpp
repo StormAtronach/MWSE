@@ -1952,18 +1952,22 @@ namespace mwse::patch {
 
 	// The display count of the cursor is read each time, not kept: other code changes it too.
 	static void SetShowCursorState(bool shown) {
-		// A call in each direction leaves the count as it was and returns it.
-		ShowCursor(FALSE);
-		auto count = ShowCursor(TRUE);
-
 		if (shown) {
+			auto count = ShowCursor(TRUE);
 			while (count < 0) {
 				count = ShowCursor(TRUE);
 			}
+			if (count > 0) {
+				ShowCursor(FALSE);
+			}
 		}
 		else {
+			auto count = ShowCursor(FALSE);
 			while (count >= 0) {
 				count = ShowCursor(FALSE);
+			}
+			if (count < -1) {
+				ShowCursor(TRUE);
 			}
 		}
 	}
