@@ -52,7 +52,6 @@ SharedSE/                # Shared code compiled into both MWSE and CSSE
   *Util.h/.cpp           # Shared low-level utilities such as MemoryUtil and CodePatchUtil
   StlList/NITArray/etc.  # Shared container wrappers and helpers
 
-MWSE-Tests/              # C++ unit tests (Visual Studio C++ Unit Test Framework)
 MWSE-Update/             # C# auto-updater
 deps/                    # Vendored C/C++ dependencies
 packages/                # NuGet package restore output
