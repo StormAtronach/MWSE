@@ -3567,11 +3567,7 @@ namespace mwse::patch {
 		using se::memory::writeBytesUnprotected;
 
 		// Patch: Be better about showing/hiding the cursor.
-		const auto worldController = TES3::WorldController::get();
-		originalWindowProc = (WNDPROC)SetWindowLongPtr(worldController->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
-		if (worldController->Win32_hWnd != worldController->Win32_hWndParent) {
-			originalDeviceWindowProc = (WNDPROC)SetWindowLongPtr(worldController->Win32_hWnd, GWLP_WNDPROC, (LONG_PTR)PatchDeviceWindProc);
-		}
+		originalWindowProc = (WNDPROC)SetWindowLongPtr(TES3::WorldController::get()->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
 
 		// Patch: Do not acquire the mouse while it is free until a click, and hide the click that takes it.
 		{
@@ -3684,6 +3680,18 @@ namespace mwse::patch {
 		// installPatches) so DataHandler::get() is valid when the worker thread
 		// first acquires criticalSectionAudioEvents.
 		voice::install();
+
+		// Patch: Set the cursor at the hit tests of the device window.
+		const auto worldController = TES3::WorldController::get();
+		if (worldController && worldController->Win32_hWnd && worldController->Win32_hWnd != worldController->Win32_hWndParent) {
+			const auto previous = (WNDPROC)SetWindowLongPtr(worldController->Win32_hWnd, GWLP_WNDPROC, (LONG_PTR)PatchDeviceWindProc);
+			if (previous) {
+				originalDeviceWindowProc = previous;
+			}
+			else {
+				log::getLog() << "[MWSE] The device window is not subclassed: SetWindowLongPtr failed with error " << GetLastError() << "." << std::endl;
+			}
+		}
 	}
 
 	void uninstallPatches() {
