@@ -2014,13 +2014,12 @@ namespace mwse::patch {
 		}
 	}
 
-	static void PatchWindProc_CursorHitTest(se::windows::DialogProcContext& context) {
+	static void PatchWindProc_CursorHitTest(se::windows::DialogProcContext& context, HWND mainWindow) {
 		context.callOriginalFunction();
-		const auto hWnd = context.getWindowHandle();
 		const auto result = context.getResult();
 		auto shouldShow = result != HTCLIENT;
 
-		SetCursorShown(hWnd, shouldShow || GetForegroundWindow() != hWnd);
+		SetCursorShown(mainWindow, shouldShow || GetForegroundWindow() != mainWindow);
 	}
 
 	// A button press over the game area takes a free mouse, if the game is in front.
@@ -2082,7 +2081,7 @@ namespace mwse::patch {
 			SetCursorShown(hWnd, true);
 			break;
 		case WM_NCHITTEST:
-			PatchWindProc_CursorHitTest(context);
+			PatchWindProc_CursorHitTest(context, hWnd);
 			break;
 		case WM_SETCURSOR:
 			// The high word is the mouse message, the low word the hit test. A child window under the
@@ -2100,6 +2099,23 @@ namespace mwse::patch {
 		}
 
 		if (!context.hasResult()) {
+			context.callOriginalFunction();
+		}
+
+		return context.getResult();
+	}
+
+	static WNDPROC originalDeviceWindowProc = nullptr;
+
+	// The device window covers the game area of a windowed game. Its hit tests set the cursor as those of the
+	// main window do.
+	static LRESULT __stdcall PatchDeviceWindProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+		se::windows::DialogProcContext context(hWnd, msg, wParam, lParam, (DWORD)originalDeviceWindowProc);
+
+		if (msg == WM_NCHITTEST) {
+			PatchWindProc_CursorHitTest(context, TES3::WorldController::get()->Win32_hWndParent);
+		}
+		else {
 			context.callOriginalFunction();
 		}
 
@@ -3550,7 +3566,11 @@ namespace mwse::patch {
 		using se::memory::writeBytesUnprotected;
 
 		// Patch: Be better about showing/hiding the cursor.
-		originalWindowProc = (WNDPROC)SetWindowLongPtr(TES3::WorldController::get()->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
+		const auto worldController = TES3::WorldController::get();
+		originalWindowProc = (WNDPROC)SetWindowLongPtr(worldController->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
+		if (worldController->Win32_hWnd != worldController->Win32_hWndParent) {
+			originalDeviceWindowProc = (WNDPROC)SetWindowLongPtr(worldController->Win32_hWnd, GWLP_WNDPROC, (LONG_PTR)PatchDeviceWindProc);
+		}
 
 		// Patch: Do not acquire the mouse while it is free until a click, and hide the click that takes it.
 		{
