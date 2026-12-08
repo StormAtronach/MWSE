@@ -2112,8 +2112,9 @@ namespace mwse::patch {
 	static LRESULT __stdcall PatchDeviceWindProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 		se::windows::DialogProcContext context(hWnd, msg, wParam, lParam, (DWORD)originalDeviceWindowProc);
 
-		if (msg == WM_NCHITTEST) {
-			PatchWindProc_CursorHitTest(context, TES3::WorldController::get()->Win32_hWndParent);
+		const auto worldController = TES3::WorldController::get();
+		if (msg == WM_NCHITTEST && worldController) {
+			PatchWindProc_CursorHitTest(context, worldController->Win32_hWndParent);
 		}
 		else {
 			context.callOriginalFunction();
