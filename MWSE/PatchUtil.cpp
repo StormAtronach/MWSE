@@ -1948,9 +1948,6 @@ namespace mwse::patch {
 	static WNDPROC originalWindowProc = nullptr;
 	using gCursorShown = se::memory::ExternalGlobal<bool, 0x776D0C>;
 	static bool showCursorFlag = true;
-	// A click on the frame of the window activated it. The click can start a move or a size, whose
-	// loop needs the mouse messages that an acquired exclusive device takes away.
-	static bool activatedByFrameClick = false;
 	// The window is in the loop of a move or a size (WM_ENTERSIZEMOVE to WM_EXITSIZEMOVE).
 	static bool inMoveSizeLoop = false;
 
@@ -1969,9 +1966,10 @@ namespace mwse::patch {
 	}
 
 	static void SetCursorShown(HWND hWnd, bool shown, bool forceShow = false) {
-		// The loop of a move or a size reads the mouse and the keys as messages: until it ends the
-		// cursor stays shown and the devices free, whatever message asks.
-		if (inMoveSizeLoop) {
+		// The loop of a move or a size reads the mouse and the keys as messages, and a free mouse waits
+		// for a click in the game area: until then the cursor stays shown and the devices free, whatever
+		// message asks.
+		if (inMoveSizeLoop || TES3::InputController::mouseFreeUntilClick) {
 			shown = true;
 		}
 
@@ -2015,9 +2013,21 @@ namespace mwse::patch {
 		const auto result = context.getResult();
 		auto shouldShow = result != HTCLIENT;
 
-		// The pointer moved again: its place decides from here on.
-		activatedByFrameClick = false;
 		SetCursorShown(hWnd, shouldShow || GetForegroundWindow() != hWnd);
+	}
+
+	// A button press over the game area takes a free mouse, if the game is in front.
+	static void PatchWindProc_TakeFreeMouseOnClick(HWND hWnd, WORD hitTest) {
+		if (!TES3::InputController::mouseFreeUntilClick || hitTest != HTCLIENT || GetForegroundWindow() != hWnd) {
+			return;
+		}
+
+		TES3::InputController::takeMouseOnClick();
+		SetCursorShown(hWnd, false);
+	}
+
+	static bool IsButtonDownMessage(UINT msg) {
+		return msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN;
 	}
 
 	static LRESULT __stdcall PatchWindProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -2025,22 +2035,31 @@ namespace mwse::patch {
 
 		switch (msg) {
 		case WM_MOUSEACTIVATE:
-			// The low word is the hit test of the click that activates the window.
-			activatedByFrameClick = LOWORD(lParam) != HTCLIENT;
+			// The low word is the hit test of the click that activates the window. A click on the frame
+			// can start a move or a size, whose loop needs the mouse messages that an acquired exclusive
+			// device takes away: the mouse stays free until a click in the game area. A click in the game
+			// area takes the mouse.
+			if (LOWORD(lParam) == HTCLIENT) {
+				TES3::InputController::takeMouseOnClick();
+			}
+			else {
+				TES3::InputController::mouseFreeUntilClick = true;
+			}
 			break;
 		case WM_ACTIVATE:
 			if (context.getLOWParam() == WA_INACTIVE) {
-				// A loss of the activation ends a loop too.
-				activatedByFrameClick = false;
+				// A loss of the activation ends a loop too. An activation by the keyboard (Alt+Tab) then
+				// takes the mouse at once.
 				inMoveSizeLoop = false;
+				TES3::InputController::mouseFreeUntilClick = false;
 			}
-			SetCursorShown(hWnd, context.getLOWParam() == WA_INACTIVE || activatedByFrameClick, true);
+			SetCursorShown(hWnd, context.getLOWParam() == WA_INACTIVE, true);
 			break;
 		case WM_ACTIVATEAPP:
-			SetCursorShown(hWnd, !wParam || activatedByFrameClick, true);
+			SetCursorShown(hWnd, !wParam, true);
 			break;
 		case WM_SETFOCUS:
-			SetCursorShown(hWnd, activatedByFrameClick);
+			SetCursorShown(hWnd, false);
 			break;
 		case WM_KILLFOCUS:
 			SetCursorShown(hWnd, true, true);
@@ -2050,14 +2069,26 @@ namespace mwse::patch {
 			SetCursorShown(hWnd, true);
 			break;
 		case WM_EXITSIZEMOVE:
-			// No hit test comes after the loop until the pointer moves. The game takes its devices
-			// again as at an activation, if it is in front.
+			// The mouse stays free until a click in the game area.
 			inMoveSizeLoop = false;
-			activatedByFrameClick = false;
-			SetCursorShown(hWnd, GetForegroundWindow() != hWnd);
+			TES3::InputController::mouseFreeUntilClick = true;
+			SetCursorShown(hWnd, true);
 			break;
 		case WM_NCHITTEST:
 			PatchWindProc_CursorHitTest(context);
+			break;
+		case WM_SETCURSOR:
+			// The high word is the mouse message, the low word the hit test. A child window under the
+			// pointer passes the message to this window first.
+			if (IsButtonDownMessage(HIWORD(lParam))) {
+				PatchWindProc_TakeFreeMouseOnClick(hWnd, LOWORD(lParam));
+			}
+			break;
+		case WM_LBUTTONDOWN:
+		case WM_RBUTTONDOWN:
+		case WM_MBUTTONDOWN:
+		case WM_XBUTTONDOWN:
+			PatchWindProc_TakeFreeMouseOnClick(hWnd, HTCLIENT);
 			break;
 		}
 
@@ -3509,9 +3540,24 @@ namespace mwse::patch {
 		using se::memory::genCallUnprotected;
 		using se::memory::genCallEnforced;
 		using se::memory::genPushEnforced;
+		using se::memory::writeBytesUnprotected;
 
 		// Patch: Be better about showing/hiding the cursor.
 		originalWindowProc = (WNDPROC)SetWindowLongPtr(TES3::WorldController::get()->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
+
+		// Patch: The game does not take a free mouse in its frame (InputController::readKeyState acquires the mouse each frame).
+		{
+			constexpr BYTE acquireMouse[] = { 0x8B, 0x43, 0x2C, 0x8B, 0x08, 0x50, 0xFF, 0x51, 0x1C }; // mov eax, [ebx+2Ch]; mov ecx, [eax]; push eax; call [ecx+1Ch]
+			if (memcmp(reinterpret_cast<const void*>(0x4066EE), acquireMouse, sizeof(acquireMouse)) == 0) {
+				constexpr BYTE thisFromEbx[] = { 0x8B, 0xCB }; // mov ecx, ebx
+				writeBytesUnprotected(0x4066EE, thisFromEbx, sizeof(thisFromEbx));
+				auto InputController_acquireMouseForRead = &TES3::InputController::acquireMouseForRead;
+				genCallUnprotected(0x4066F0, *reinterpret_cast<DWORD*>(&InputController_acquireMouseForRead), sizeof(acquireMouse) - sizeof(thisFromEbx));
+			}
+			else {
+				log::getLog() << "[MWSE] The free mouse patch is not installed: the code at 0x4066EE is not the expected mouse acquire. Another module changed it." << std::endl;
+			}
+		}
 
 		// Patch: Reset input state when focus changes outside Morrowind, even if it happened while paused in a debugger.
 		genCallUnprotected(0x41AB7D, reinterpret_cast<DWORD>(PatchGetActiveWindowForMainLoop), 0x6);

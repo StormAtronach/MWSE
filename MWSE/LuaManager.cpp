@@ -1182,6 +1182,7 @@ namespace mwse::lua {
 
 		// Call the original function.
 		inputController->readKeyState();
+		inputController->hideCaptureClickButtons();
 
 		// We only need to check the modifier key values once.
 		bool controlDown = inputController->isControlDown();
