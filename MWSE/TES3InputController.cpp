@@ -109,13 +109,16 @@ namespace TES3 {
 	}
 
 	HRESULT InputController::readMouseDeviceState() {
-		const auto result = mouse->GetDeviceState(sizeof(DIMOUSESTATE), &mouseState);
-		hideCaptureClickButtons();
+		static_assert(sizeof(DirectInputMouseState) == 0x14, "TES3::InputController::DirectInputMouseState is not the 20 bytes that readKeyState reads");
+		const auto result = mouse->GetDeviceState(sizeof(mouseState), &mouseState);
+		if (SUCCEEDED(result)) {
+			hideCaptureClickButtons();
+		}
 		return result;
 	}
 
 	void InputController::hideCaptureClickButtons() {
-		constexpr BYTE buttonCount = sizeof(DIMOUSESTATE::rgbButtons);
+		constexpr BYTE buttonCount = sizeof(DIMOUSESTATE2::rgbButtons);
 
 		if (hideButtonsAtNextRead) {
 			hideButtonsAtNextRead = false;
