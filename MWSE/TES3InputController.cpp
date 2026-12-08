@@ -100,32 +100,34 @@ namespace TES3 {
 	bool InputController::mouseFreeUntilClick = false;
 	bool InputController::hideButtonsAtNextRead = false;
 	BYTE InputController::hiddenMouseButtons = 0;
-	bool InputController::lastMouseAcquireSucceeded = false;
 
 	HRESULT InputController::acquireMouseForRead() {
-		// readKeyState reads the device only for a result below 2 (DI_OK, S_FALSE); for others it zeroes the mouse state.
-		const auto result = mouseFreeUntilClick ? DIERR_NOTACQUIRED : mouse->Acquire();
-		lastMouseAcquireSucceeded = result == DI_OK || result == S_FALSE;
+		if (mouseFreeUntilClick) {
+			return DIERR_NOTACQUIRED;
+		}
+		return mouse->Acquire();
+	}
+
+	HRESULT InputController::readMouseDeviceState() {
+		const auto result = mouse->GetDeviceState(sizeof(DIMOUSESTATE), &mouseState);
+		hideCaptureClickButtons();
 		return result;
 	}
 
 	void InputController::hideCaptureClickButtons() {
-		// A frame without the device has its buttons zeroed: it tells nothing about a release.
-		if (!lastMouseAcquireSucceeded) {
-			return;
-		}
+		constexpr BYTE buttonCount = sizeof(DIMOUSESTATE::rgbButtons);
 
 		if (hideButtonsAtNextRead) {
 			hideButtonsAtNextRead = false;
 			hiddenMouseButtons = 0;
-			for (BYTE button = 0; button < 8; ++button) {
+			for (BYTE button = 0; button < buttonCount; ++button) {
 				if (isMouseButtonDown(button)) {
 					hiddenMouseButtons |= 1 << button;
 				}
 			}
 		}
 
-		for (BYTE button = 0; button < 8; ++button) {
+		for (BYTE button = 0; button < buttonCount; ++button) {
 			const BYTE bit = 1 << button;
 			if (!(hiddenMouseButtons & bit)) {
 				continue;

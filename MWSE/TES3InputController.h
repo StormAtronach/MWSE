@@ -148,7 +148,6 @@ namespace TES3 {
 		// until they are released: the click that takes the mouse does not act in the game.
 		static bool hideButtonsAtNextRead;
 		static BYTE hiddenMouseButtons;
-		static bool lastMouseAcquireSucceeded;
 
 		InputController() = delete;
 		~InputController() = delete;
@@ -175,6 +174,7 @@ namespace TES3 {
 		void clearTransientInputState();
 
 		HRESULT acquireMouseForRead();
+		HRESULT readMouseDeviceState();
 		void hideCaptureClickButtons();
 		static void takeMouseOnClick();
 

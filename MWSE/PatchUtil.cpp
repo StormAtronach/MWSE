@@ -3545,17 +3545,21 @@ namespace mwse::patch {
 		// Patch: Be better about showing/hiding the cursor.
 		originalWindowProc = (WNDPROC)SetWindowLongPtr(TES3::WorldController::get()->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
 
-		// Patch: The game does not take a free mouse in its frame (InputController::readKeyState acquires the mouse each frame).
+		// Patch: Do not acquire the mouse while it is free until a click, and hide the click that takes it.
 		{
 			constexpr BYTE acquireMouse[] = { 0x8B, 0x43, 0x2C, 0x8B, 0x08, 0x50, 0xFF, 0x51, 0x1C }; // mov eax, [ebx+2Ch]; mov ecx, [eax]; push eax; call [ecx+1Ch]
-			if (memcmp(reinterpret_cast<const void*>(0x4066EE), acquireMouse, sizeof(acquireMouse)) == 0) {
+			constexpr BYTE readMouseState[] = { 0x8B, 0x43, 0x2C, 0x8B, 0x10, 0x55, 0x6A, 0x14, 0x50, 0xFF, 0x52, 0x24 }; // mov eax, [ebx+2Ch]; mov edx, [eax]; push ebp; push 14h; push eax; call [edx+24h]
+			if (se::memory::matchesBytes(0x4066EE, acquireMouse, sizeof(acquireMouse)) && se::memory::matchesBytes(0x40671C, readMouseState, sizeof(readMouseState))) {
 				constexpr BYTE thisFromEbx[] = { 0x8B, 0xCB }; // mov ecx, ebx
 				writeBytesUnprotected(0x4066EE, thisFromEbx, sizeof(thisFromEbx));
 				auto InputController_acquireMouseForRead = &TES3::InputController::acquireMouseForRead;
 				genCallUnprotected(0x4066F0, *reinterpret_cast<DWORD*>(&InputController_acquireMouseForRead), sizeof(acquireMouse) - sizeof(thisFromEbx));
+				writeBytesUnprotected(0x40671C, thisFromEbx, sizeof(thisFromEbx));
+				auto InputController_readMouseDeviceState = &TES3::InputController::readMouseDeviceState;
+				genCallUnprotected(0x40671E, *reinterpret_cast<DWORD*>(&InputController_readMouseDeviceState), sizeof(readMouseState) - sizeof(thisFromEbx));
 			}
 			else {
-				log::getLog() << "[MWSE] The free mouse patch is not installed: the code at 0x4066EE is not the expected mouse acquire. Another module changed it." << std::endl;
+				log::getLog() << "[MWSE] The free mouse patch is not installed: the code of the mouse read at 0x4066EE or 0x40671C is not the expected code. Another module changed it." << std::endl;
 			}
 		}
 
