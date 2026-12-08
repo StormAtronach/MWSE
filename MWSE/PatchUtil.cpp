@@ -2014,9 +2014,10 @@ namespace mwse::patch {
 		}
 	}
 
+	// SetCursorShown sets the cursor, so the hit test comes from DefWindowProc and not from the original procedure.
 	static void PatchWindProc_CursorHitTest(se::windows::DialogProcContext& context, HWND mainWindow) {
-		context.callOriginalFunction();
-		const auto result = context.getResult();
+		const auto result = DefWindowProcA(context.getWindowHandle(), WM_NCHITTEST, context.getWParam(), context.getLParam());
+		context.setResult(result);
 		auto shouldShow = result != HTCLIENT;
 
 		SetCursorShown(mainWindow, shouldShow || GetForegroundWindow() != mainWindow);
