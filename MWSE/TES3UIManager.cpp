@@ -1480,6 +1480,11 @@ namespace TES3::UI {
 		se::memory::genCallEnforced(0x585E1E, 0x584850, *reinterpret_cast<DWORD*>(&patch));
 		se::memory::genCallEnforced(0x5863AE, 0x584850, *reinterpret_cast<DWORD*>(&patch));
 
+		// Patch UI layout engine to propagate screen positions from a root element to its children.
+		// The call at 0x586B6A is left out: it is the recursion into children, which have a parent.
+		auto propagateScreenPosition = &Element::patchUpdateLayout_propagateScreenPosition;
+		se::memory::genCallEnforced(0x583C55, 0x586B00, *reinterpret_cast<DWORD*>(&propagateScreenPosition));
+
 		// Patch item selection no items message to allow callbacks and changed text.
 		se::memory::genCallEnforced(0x5D37CF, 0x5F90C0, reinterpret_cast<DWORD>(messagePlayerForNoValidItems));
 
