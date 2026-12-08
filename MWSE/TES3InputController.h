@@ -141,6 +141,14 @@ namespace TES3 {
 
 		static DIDEVICEOBJECTDATA lastReadKeyboardData;
 
+		// The mouse stays free (the cursor shown, the device not acquired) until a button press in the game
+		// area: after a move or a size of the window, and after an activation by a click on its frame.
+		static bool mouseFreeUntilClick;
+		// The buttons that are down at the first read after a click took the mouse are hidden from the game
+		// until they are released: the click that takes the mouse does not act in the game.
+		static bool hideButtonsAtNextRead;
+		static BYTE hiddenMouseButtons;
+
 		InputController() = delete;
 		~InputController() = delete;
 
@@ -164,6 +172,11 @@ namespace TES3 {
 		bool isMouseButtonPressedThisFrame(unsigned char button) const;
 		bool isMouseButtonReleasedThisFrame(unsigned char button) const;
 		void clearTransientInputState();
+
+		HRESULT acquireMouseForRead();
+		HRESULT readMouseDeviceState();
+		void hideCaptureClickButtons();
+		static void takeMouseOnClick();
 
 		bool isAltDown() const;
 		bool isCapsLockActive() const;

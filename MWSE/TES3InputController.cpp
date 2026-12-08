@@ -97,6 +97,59 @@ namespace TES3 {
 		memset(&previousMouseState, 0, sizeof(previousMouseState));
 	}
 
+	bool InputController::mouseFreeUntilClick = false;
+	bool InputController::hideButtonsAtNextRead = false;
+	BYTE InputController::hiddenMouseButtons = 0;
+
+	HRESULT InputController::acquireMouseForRead() {
+		if (mouseFreeUntilClick) {
+			return DIERR_NOTACQUIRED;
+		}
+		return mouse->Acquire();
+	}
+
+	HRESULT InputController::readMouseDeviceState() {
+		static_assert(sizeof(DirectInputMouseState) == 0x14, "TES3::InputController::DirectInputMouseState is not the 20 bytes that readKeyState reads");
+		const auto result = mouse->GetDeviceState(sizeof(mouseState), &mouseState);
+		if (SUCCEEDED(result)) {
+			hideCaptureClickButtons();
+		}
+		return result;
+	}
+
+	void InputController::hideCaptureClickButtons() {
+		constexpr BYTE buttonCount = sizeof(DIMOUSESTATE2::rgbButtons);
+
+		if (hideButtonsAtNextRead) {
+			hideButtonsAtNextRead = false;
+			hiddenMouseButtons = 0;
+			for (BYTE button = 0; button < buttonCount; ++button) {
+				if (isMouseButtonDown(button)) {
+					hiddenMouseButtons |= 1 << button;
+				}
+			}
+		}
+
+		for (BYTE button = 0; button < buttonCount; ++button) {
+			const BYTE bit = 1 << button;
+			if (!(hiddenMouseButtons & bit)) {
+				continue;
+			}
+
+			if (isMouseButtonDown(button)) {
+				mouseState.rgbButtons[button] = 0;
+			}
+			else {
+				hiddenMouseButtons &= ~bit;
+			}
+		}
+	}
+
+	void InputController::takeMouseOnClick() {
+		mouseFreeUntilClick = false;
+		hideButtonsAtNextRead = true;
+	}
+
 	bool InputController::isAltDown() const {
 		return isKeyDown(DIK_LALT) || isKeyDown(DIK_RALT);
 	}
