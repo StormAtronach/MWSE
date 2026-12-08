@@ -1947,25 +1947,28 @@ namespace mwse::patch {
 
 	static WNDPROC originalWindowProc = nullptr;
 	using gCursorShown = se::memory::ExternalGlobal<bool, 0x776D0C>;
-	static bool showCursorFlag = true;
 	// The window is in the loop of a move or a size (WM_ENTERSIZEMOVE to WM_EXITSIZEMOVE).
 	static bool inMoveSizeLoop = false;
 
-	static void SetShowCursorState(bool shown, bool force = false) {
-		if (!force && showCursorFlag == shown) {
-			return;
-		}
+	// The display count of the cursor is read each time, not kept: other code changes it too.
+	static void SetShowCursorState(bool shown) {
+		// A call in each direction leaves the count as it was and returns it.
+		ShowCursor(FALSE);
+		auto count = ShowCursor(TRUE);
 
 		if (shown) {
-			while (ShowCursor(TRUE) < 0);
+			while (count < 0) {
+				count = ShowCursor(TRUE);
+			}
 		}
 		else {
-			while (ShowCursor(FALSE) >= 0);
+			while (count >= 0) {
+				count = ShowCursor(FALSE);
+			}
 		}
-		showCursorFlag = shown;
 	}
 
-	static void SetCursorShown(HWND hWnd, bool shown, bool forceShow = false) {
+	static void SetCursorShown(HWND hWnd, bool shown) {
 		// The loop of a move or a size reads the mouse and the keys as messages, and a free mouse waits
 		// for a click in the game area: until then the cursor stays shown and the devices free, whatever
 		// message asks.
@@ -1974,7 +1977,7 @@ namespace mwse::patch {
 		}
 
 		gCursorShown::set(shown);
-		SetShowCursorState(shown, forceShow && shown);
+		SetShowCursorState(shown);
 
 		const auto worldController = TES3::WorldController::get();
 		if (!worldController) {
@@ -2053,16 +2056,16 @@ namespace mwse::patch {
 				inMoveSizeLoop = false;
 				TES3::InputController::mouseFreeUntilClick = false;
 			}
-			SetCursorShown(hWnd, context.getLOWParam() == WA_INACTIVE, true);
+			SetCursorShown(hWnd, context.getLOWParam() == WA_INACTIVE);
 			break;
 		case WM_ACTIVATEAPP:
-			SetCursorShown(hWnd, !wParam, true);
+			SetCursorShown(hWnd, !wParam);
 			break;
 		case WM_SETFOCUS:
 			SetCursorShown(hWnd, false);
 			break;
 		case WM_KILLFOCUS:
-			SetCursorShown(hWnd, true, true);
+			SetCursorShown(hWnd, true);
 			break;
 		case WM_ENTERSIZEMOVE:
 			inMoveSizeLoop = true;
