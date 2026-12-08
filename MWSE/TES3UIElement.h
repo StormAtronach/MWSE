@@ -379,6 +379,7 @@ namespace TES3::UI {
 		//
 
 		void patchUpdateLayout_propagateFlow();
+		void patchUpdateLayout_propagateScreenPosition();
 
 		//
 		// Static data

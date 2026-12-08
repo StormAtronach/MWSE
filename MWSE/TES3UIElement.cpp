@@ -52,6 +52,7 @@ namespace TES3::UI {
 	const auto TES3_ui_setVisible = reinterpret_cast<void (__thiscall *)(Element*, bool)>(0x57F2A0);
 	const auto TES3_ui_timingUpdate = reinterpret_cast<long (__thiscall *)(Element*)>(0x583B60);
 	const auto TES3_ui_updateLayout_propagateFlow = reinterpret_cast<void(__thiscall*)(Element*)>(0x584850);
+	const auto TES3_ui_updateLayout_propagateScreenPosition = reinterpret_cast<void(__thiscall*)(Element*)>(0x586B00);
 	const auto TES3_ui_updateLayoutContent = reinterpret_cast<void(__thiscall*)(Element*)>(0x583760);
 
 	const auto TES3_ui_getProperty = reinterpret_cast<PropertyValue* (__thiscall *)(const Element*, PropertyValue*, Property, PropertyType, const Element*, bool)>(0x581440);
@@ -1582,6 +1583,18 @@ namespace TES3::UI {
 			if (wrapped == Property::boolean_true) {
 				flagContentChanged = 1;
 				TES3_ui_updateLayoutContent(this);
+			}
+		}
+	}
+
+	void Element::patchUpdateLayout_propagateScreenPosition() {
+		// Call original function
+		TES3_ui_updateLayout_propagateScreenPosition(this);
+
+		// Also propagate from an element with no parent (a root) to its children.
+		if (parent == nullptr && visible) {
+			for (size_t i = 0; vectorChildren.first + i < vectorChildren.nextEmpty; ++i) {
+				TES3_ui_updateLayout_propagateScreenPosition(vectorChildren.first[i]);
 			}
 		}
 	}
