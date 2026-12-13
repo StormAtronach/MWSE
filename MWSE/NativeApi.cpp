@@ -10,6 +10,7 @@
 #include "NIAccumulator.h"
 
 #include "TES3DataHandler.h"
+#include "TES3Game.h"
 #include "TES3Light.h"
 #include "TES3PlayerAnimationController.h"
 #include "TES3WorldController.h"
@@ -701,6 +702,15 @@ namespace mwse::native {
 		return MWSE_NATIVE_OK;
 	}
 
+	MwseNativeStatus EngineSettings::requestPixelShader(const char* module, bool enabled) {
+		if (!TES3::Game::requestPixelShader(module, enabled)) {
+			log::getLog() << "[NativeApi] " << module << " requests the pixel shader setting " << (enabled ? "on" : "off") << " after the game read its settings: refused." << std::endl;
+			return MWSE_NATIVE_TOO_LATE;
+		}
+		log::getLog() << "[NativeApi] " << module << " requests the pixel shader setting " << (enabled ? "on" : "off") << "." << std::endl;
+		return MWSE_NATIVE_OK;
+	}
+
 	//
 	// MgeApiLink
 	//
@@ -919,6 +929,14 @@ namespace mwse::native {
 				return MWSE_NATIVE_BAD_ARGUMENT;
 			}
 			return registry.engineSettings.requestSunGlare(module, sunGlare->enabled != 0);
+		}
+		case MWSE_NATIVE_REQUEST_PIXEL_SHADER:
+		{
+			const auto pixelShader = static_cast<const MwseNativePixelShaderRequestV1*>(packet);
+			if (pixelShader->structSize < sizeof(MwseNativePixelShaderRequestV1)) {
+				return MWSE_NATIVE_BAD_ARGUMENT;
+			}
+			return registry.engineSettings.requestPixelShader(module, pixelShader->enabled != 0);
 		}
 		case MWSE_NATIVE_REQUEST_MGE_API:
 		{

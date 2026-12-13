@@ -156,7 +156,8 @@ namespace mwse::native {
 	};
 
 	// The requests that change a value in the engine's code: the light limit of a node, the
-	// ripples, the intro movies.
+	// ripples, the intro movies. And the game's pixel shader setting, which TES3::Game applies
+	// when the game reads its settings.
 	class EngineSettings {
 	public:
 		MwseNativeStatus requestLightLimit(const char* module, uint32_t limit);
@@ -164,6 +165,7 @@ namespace mwse::native {
 		MwseNativeStatus requestIntroMovies(const char* module, bool play);
 		MwseNativeStatus requestLightParticlesFix(const char* module);
 		MwseNativeStatus requestSunGlare(const char* module, bool enabled);
+		MwseNativeStatus requestPixelShader(const char* module, bool enabled);
 	};
 
 	// The request of MGE XE's API (MWSE_NATIVE_REQUEST_MGE_API): MGE XE withdraws the API that
