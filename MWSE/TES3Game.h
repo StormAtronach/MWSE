@@ -145,7 +145,7 @@ namespace TES3 {
 
 		void applyApplicationIniOverrides();
 
-		// Sets a setting from Morrowind.ini when the ini has it, and keeps the registry's value for writeSettings.
+		// Sets a setting from Morrowind.ini or from a module's request when it has a value, and keeps the registry's value for writeSettings.
 		template <typename T>
 		void applyApplicationIniOverride(T& setting, const std::optional<T>& value) {
 			static_assert(sizeof(T) <= sizeof(DWORD), "A kept registry value is at most one DWORD.");
@@ -156,10 +156,15 @@ namespace TES3 {
 			setting = value.value();
 		}
 
+		// Keeps the registry's value of a setting once: a second override of the same setting keeps nothing more.
 		void keepRegistryValue(void* setting, size_t size);
 
-		// Exchanges the settings that Morrowind.ini overrides with their registry values.
+		// Exchanges the settings that Morrowind.ini or a request overrides with their registry values.
 		void swapRegistryValues();
+
+		// The pixel shader setting that a module requests (MWSE_NATIVE_REQUEST_PIXEL_SHADER). readSettings applies it
+		// after the Morrowind.ini overrides. False after the game read its settings: the request then comes too late.
+		static bool requestPixelShader(const char* module, bool enabled);
 
 		void setPlayerTarget(Reference* reference);
 
@@ -170,13 +175,20 @@ namespace TES3 {
 		// Get singleton.
 		_declspec (dllexport) static Game* get();
 
-		// A setting that Morrowind.ini overrides: its place in Game and its value from the registry.
+		// A setting that Morrowind.ini or a request overrides: its place in Game and its value from the registry.
 		struct RegistryValue {
 			size_t offset;
 			size_t size;
 			DWORD value;
 		};
 		static std::vector<RegistryValue> registryValuesOfIniOverrides;
+
+		// The value of requestPixelShader and the module that asked for it.
+		static std::optional<bool> requestedPixelShader;
+		static std::string pixelShaderRequester;
+
+		// True after the game read its settings.
+		static bool settingsRead;
 
 	};
 	static_assert(sizeof(Game) == 0x110, "TES3::Game failed size validation");

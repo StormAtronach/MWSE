@@ -16,7 +16,13 @@ namespace TES3 {
 	bool Game::readSettings() {
 		const auto result = TES3_Game_readSettings(this);
 		applyApplicationIniOverrides();
-		mwse::log::getLog() << "Application settings: " << windowWidth << "x" << windowHeight << ", refresh rate " << refreshRate << ", adapter " << adapter << ", fullscreen " << fullscreen << "; Morrowind.ini [Application] overrides " << registryValuesOfIniOverrides.size() << " settings of the registry." << std::endl;
+		const auto iniOverrideCount = registryValuesOfIniOverrides.size();
+		applyApplicationIniOverride(pixelShader, requestedPixelShader);
+		settingsRead = true;
+		mwse::log::getLog() << "Application settings: " << windowWidth << "x" << windowHeight << ", refresh rate " << refreshRate << ", adapter " << adapter << ", fullscreen " << fullscreen << "; Morrowind.ini [Application] overrides " << iniOverrideCount << " settings of the registry." << std::endl;
+		if (requestedPixelShader) {
+			mwse::log::getLog() << "Application settings: pixel shader " << pixelShader << " at the request of " << pixelShaderRequester << "; the registry keeps its own value." << std::endl;
+		}
 		return result;
 	}
 
@@ -86,13 +92,35 @@ namespace TES3 {
 	}
 
 	std::vector<Game::RegistryValue> Game::registryValuesOfIniOverrides;
+	std::optional<bool> Game::requestedPixelShader;
+	std::string Game::pixelShaderRequester;
+	bool Game::settingsRead = false;
 
 	void Game::keepRegistryValue(void* setting, size_t size) {
+		const size_t offset = reinterpret_cast<BYTE*>(setting) - reinterpret_cast<BYTE*>(this);
+
+		// The first keep holds the registry's value. A second entry would hold the first override's value, and the
+		// write would put that value into the registry.
+		for (const auto& kept : registryValuesOfIniOverrides) {
+			if (kept.offset == offset) {
+				return;
+			}
+		}
+
 		RegistryValue kept = {};
-		kept.offset = reinterpret_cast<BYTE*>(setting) - reinterpret_cast<BYTE*>(this);
+		kept.offset = offset;
 		kept.size = size;
 		std::memcpy(&kept.value, setting, size);
 		registryValuesOfIniOverrides.push_back(kept);
+	}
+
+	bool Game::requestPixelShader(const char* module, bool enabled) {
+		if (settingsRead) {
+			return false;
+		}
+		requestedPixelShader = enabled;
+		pixelShaderRequester = module;
+		return true;
 	}
 
 	void Game::swapRegistryValues() {
