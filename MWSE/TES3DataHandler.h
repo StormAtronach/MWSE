@@ -534,7 +534,6 @@ namespace TES3 {
 		void updateLightsBetweenCells(Cell* cell, Cell* otherCell);
 		void relightExteriorCellsAfterCross();
 		void setDynamicLightingForReference(Reference* reference);
-		static void testDynamicLight(NI::PointLight* light, NI::Node* node, int radius, int lightFlags, bool isLand, bool highPriority);
 		static void updateDynamicLightingForPointLight(NI::PointLight* light, Cell* cell, int radius, int lightFlags, int isTorch);
 		static void updateLightHelper(NI::PointLight* light, Reference* reference, int radius, int lightFlags, int highPriority);
 

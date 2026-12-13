@@ -59,7 +59,6 @@ namespace mwse::native {
 	static const CallSites uiConfigureSites({ 0x40E55E }, 0x40F2A0);
 	static const CallSites uiReconfigureSites({ 0x429B10 }, 0x40F2A0);
 	static const CallSites uiRestartCursorSites({ 0x429B30 }, 0x408740);
-	static const CallSites dynamicLightTestSites({ 0x485B60, 0x4D2C9C, 0x4D2D04, 0x4D2D9F, 0x4D2F10, 0x4D3350 }, 0x4D2F40);
 	static const CallSites cameraRootCullShowSites({ 0x6CC874 }, 0x6EB480);
 	static const CallSites mapTileReadSites({ 0x42E4FD }, 0x42F6F0);
 	static const CallSites texturePurgeSites({ 0x41A8F7, 0x48535B, 0x486F2B, 0x489745, 0x489CC1, 0x4B52B0, 0x4C4B87, 0x5048A4 }, 0x485490);
@@ -100,8 +99,6 @@ namespace mwse::native {
 	constexpr DWORD INTRO_MOVIE_SITES[] = { 0x418EF0, 0x5FC8F7 };
 	constexpr BYTE INTRO_MOVIE_CODE[][2] = { { 0x8B, 0x8D }, { 0x8B, 0x88 } };
 	constexpr BYTE INTRO_MOVIE_SKIP[] = { 0xEB, 0x16 };
-	// The jz over the emissive colour of a light's particles in sg_stopParticlesAndSetEmissiveMaterialToBlack.
-	constexpr DWORD LIGHT_PARTICLES_JUMP = 0x4D2789;
 	// The jz to the visible branch in WeatherController::sunGlareTests, and the nops that replace it.
 	constexpr DWORD SUN_GLARE_JUMP = 0x4404FB;
 	constexpr BYTE SUN_GLARE_ON[] = { 0x74, 0x51 };
@@ -680,17 +677,6 @@ namespace mwse::native {
 		return MWSE_NATIVE_OK;
 	}
 
-	MwseNativeStatus EngineSettings::requestLightParticlesFix(const char* module) {
-		const auto code = *reinterpret_cast<const BYTE*>(LIGHT_PARTICLES_JUMP);
-		if (code != 0x74 && code != 0xEB) { // jz, or the jmp of the fix
-			logChangedSite("the light particles fix", LIGHT_PARTICLES_JUMP);
-			return MWSE_NATIVE_BYTES_CHANGED;
-		}
-		se::memory::writeByteUnprotected(LIGHT_PARTICLES_JUMP, 0xEB);
-		log::getLog() << "[NativeApi] " << module << " requests the light particles fix." << std::endl;
-		return MWSE_NATIVE_OK;
-	}
-
 	MwseNativeStatus EngineSettings::requestSunGlare(const char* module, bool enabled) {
 		const auto code = reinterpret_cast<const BYTE*>(SUN_GLARE_JUMP);
 		if (memcmp(code, SUN_GLARE_ON, 2) != 0 && memcmp(code, SUN_GLARE_OFF, 2) != 0) {
@@ -745,7 +731,6 @@ namespace mwse::native {
 		lightPlaced(MWSE_NATIVE_EVENT_LIGHT_PLACED, "the placement of a light", installLightPasses),
 		lightRemoved(MWSE_NATIVE_EVENT_LIGHT_REMOVED, "the removal of a light", installLightRemoved),
 		frameStarted(MWSE_NATIVE_EVENT_FRAME_STARTED, "the start of a frame", installFrameStarted),
-		dynamicLightTest(MWSE_NATIVE_OVERRIDE_DYNAMIC_LIGHT_TEST, "the dynamic light test", &dynamicLightTestSites, reinterpret_cast<DWORD>(&TES3::DataHandler::testDynamicLight)),
 		cameraRootCullShow(MWSE_NATIVE_OVERRIDE_CAMERA_ROOT_CULL_SHOW, "the cull show of a camera's root", &cameraRootCullShowSites, reinterpret_cast<DWORD>(&Dispatch::cameraRootCullShow)),
 		mapTileRead(MWSE_NATIVE_OVERRIDE_MAP_TILE_READ, "the read of a map tile", &mapTileReadSites, reinterpret_cast<DWORD>(&Dispatch::readMapTile)),
 		texturePurge(MWSE_NATIVE_OVERRIDE_TEXTURE_PURGE, "the texture purge", &texturePurgeSites, reinterpret_cast<DWORD>(&Dispatch::purgeTextures)),
@@ -914,14 +899,6 @@ namespace mwse::native {
 			}
 			return registry.engineSettings.requestIntroMovies(module, introMovies->play != 0);
 		}
-		case MWSE_NATIVE_REQUEST_LIGHT_PARTICLES_FIX:
-		{
-			const auto fix = static_cast<const MwseNativeLightParticlesFixRequestV1*>(packet);
-			if (fix->structSize < sizeof(MwseNativeLightParticlesFixRequestV1)) {
-				return MWSE_NATIVE_BAD_ARGUMENT;
-			}
-			return registry.engineSettings.requestLightParticlesFix(module);
-		}
 		case MWSE_NATIVE_REQUEST_SUN_GLARE:
 		{
 			const auto sunGlare = static_cast<const MwseNativeSunGlareRequestV1*>(packet);
@@ -991,7 +968,7 @@ namespace mwse::native {
 	}
 
 	OverrideSlot* Registry::findOverride(uint32_t id) {
-		for (auto slot : { &dynamicLightTest, &cameraRootCullShow, &mapTileRead, &texturePurge, &mapCellPaint, &savePicture, &renderTargetLock, &renderTargetUnlock, &fogRender, &fogBlob, &lightAttachRadius, &frameTimer }) {
+		for (auto slot : { &cameraRootCullShow, &mapTileRead, &texturePurge, &mapCellPaint, &savePicture, &renderTargetLock, &renderTargetUnlock, &fogRender, &fogBlob, &lightAttachRadius, &frameTimer }) {
 			if (slot->getID() == id) {
 				return slot;
 			}
