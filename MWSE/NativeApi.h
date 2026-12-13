@@ -163,7 +163,6 @@ namespace mwse::native {
 		MwseNativeStatus requestLightLimit(const char* module, uint32_t limit);
 		MwseNativeStatus requestRipples(const char* module, bool enabled);
 		MwseNativeStatus requestIntroMovies(const char* module, bool play);
-		MwseNativeStatus requestLightParticlesFix(const char* module);
 		MwseNativeStatus requestSunGlare(const char* module, bool enabled);
 		MwseNativeStatus requestPixelShader(const char* module, bool enabled);
 	};
@@ -202,7 +201,6 @@ namespace mwse::native {
 		EventPoint lightPlaced;
 		EventPoint lightRemoved;
 		EventPoint frameStarted;
-		OverrideSlot dynamicLightTest;
 		OverrideSlot cameraRootCullShow;
 		OverrideSlot mapTileRead;
 		OverrideSlot texturePurge;

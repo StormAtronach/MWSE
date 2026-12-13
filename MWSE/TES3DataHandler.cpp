@@ -1458,11 +1458,6 @@ namespace TES3 {
 		TES3_DataHandler_setDynamicLightingForReference(this, reference);
 	}
 
-	void DataHandler::testDynamicLight(NI::PointLight* light, NI::Node* node, int radius, int lightFlags, bool isLand, bool highPriority) {
-		const auto test = mwse::native::Registry::get().dynamicLightTest.getFunction<MwseNativeDynamicLightTest>();
-		test(light, node, radius, lightFlags, isLand, highPriority);
-	}
-
 	const auto TES3_updateDynamicLightingForPointLight = reinterpret_cast<void(__cdecl*)(NI::PointLight*, Cell*, int, int, int)>(0x4D2C20);
 	void DataHandler::updateDynamicLightingForPointLight(NI::PointLight* light, Cell* cell, int radius, int lightFlags, int isTorch) {
 		TES3_updateDynamicLightingForPointLight(light, cell, radius, lightFlags, isTorch);
