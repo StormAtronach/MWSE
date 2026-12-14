@@ -269,7 +269,7 @@ namespace TES3 {
 
 	void BackgroundLoaderLock::writeEventLine(const Counts& line) {
 		auto& log = mwse::log::getLog();
-		log << "background loader lock: drain yields " << line.drainYields << "; waits for the loader:";
+		log << "background loader lock: drain yields " << line.drainYields << "; waits that found the loader running:";
 		for (auto i = 0u; i < std::size(line.waits); ++i) {
 			log << " " << WAIT_NAMES[i] << " " << line.waits[i];
 		}
@@ -325,10 +325,13 @@ namespace TES3 {
 	}
 
 	void __fastcall BackgroundLoaderLock::waitForBackgroundThread(DataHandler* dataHandler) {
-		const auto site = reinterpret_cast<DWORD>(_ReturnAddress()) - 5;
-		for (auto i = 0u; i < std::size(WAIT_CALLS); ++i) {
-			if (WAIT_CALLS[i] == site) {
-				InterlockedIncrement(&counts.waits[i]);
+		// Only a wait that finds the loader running is counted.
+		if (dataHandler->backgroundThreadRunning) {
+			const auto site = reinterpret_cast<DWORD>(_ReturnAddress()) - 5;
+			for (auto i = 0u; i < std::size(WAIT_CALLS); ++i) {
+				if (WAIT_CALLS[i] == site) {
+					InterlockedIncrement(&counts.waits[i]);
+				}
 			}
 		}
 		dataHandler->waitForBackgroundThread();
