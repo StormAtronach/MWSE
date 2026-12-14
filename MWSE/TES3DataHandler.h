@@ -530,6 +530,10 @@ namespace TES3 {
 
 		void updateLightingForReference(Reference * reference);
 		int updateCellThreadLoader(NI::Point3* position);
+		void addReferenceToSceneGraphAddScriptInstance(Reference* reference, NI::Node* staticsRoot, NI::Node* pickableRoot, int mode);
+		// Stops the loader, then loads one row of three exterior cells on this thread.
+		void loadExteriorCellRow(int direction, int coordinate);
+		void waitForBackgroundThread();
 		void updateLightingForExteriorCells();
 		void updateLightsBetweenCells(Cell* cell, Cell* otherCell);
 		void relightExteriorCellsAfterCross();

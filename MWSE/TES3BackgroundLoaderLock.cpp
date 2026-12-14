@@ -1,0 +1,336 @@
+#include "TES3BackgroundLoaderLock.h"
+
+#include "TES3CriticalSection.h"
+#include "TES3DataHandler.h"
+#include "TES3Game.h"
+
+#include "LuaManager.h"
+#include "Log.h"
+#include "MemoryUtil.h"
+
+namespace TES3 {
+	bool BackgroundLoaderLock::installed = false;
+	SRWLOCK BackgroundLoaderLock::lock = SRWLOCK_INIT;
+	HANDLE BackgroundLoaderLock::mainHasLock = nullptr;
+	volatile LONG BackgroundLoaderLock::mainWants = 0;
+	thread_local unsigned int BackgroundLoaderLock::mainDepth = 0;
+	thread_local bool BackgroundLoaderLock::loaderHolds = false;
+	BackgroundLoaderLock::Counts BackgroundLoaderLock::counts = {};
+	BackgroundLoaderLock::Counts BackgroundLoaderLock::written = {};
+	DWORD BackgroundLoaderLock::writtenTick = 0;
+
+	static const char* const CHECK_NAMES[BackgroundLoaderLock::CHECK_COUNT] = {
+		"UpdateEffects section", "ResumeBackgroundThread section", "audio events section", "sounds section", "Lua state",
+		"row load outside the frame",
+	};
+	static const char* const WAIT_NAMES[3] = { "saveGame", "expireCorpse", "startNewGame" };
+
+	bool BackgroundLoaderLock::callsTo(DWORD address, DWORD target) {
+		const auto bytes = reinterpret_cast<const BYTE*>(address);
+		return bytes[0] == 0xE8 && address + 5 + *reinterpret_cast<const DWORD*>(address + 1) == target;
+	}
+
+	bool BackgroundLoaderLock::sitesHoldGameBytes() {
+		// call dword ptr [Sleep]
+		const BYTE sleepCall[] = { 0xFF, 0x15, 0xEC, 0x60, 0x74, 0x00 };
+		if (!std::equal(std::begin(sleepCall), std::end(sleepCall), reinterpret_cast<const BYTE*>(FRAME_SLEEP))) {
+			return false;
+		}
+		if (!callsTo(LOADER_CALL_FIRST, ADD_REFERENCE) || !callsTo(LOADER_CALL_SECOND, ADD_REFERENCE) || !callsTo(MAIN_LOOP_CALL, MAIN_LOOP)) {
+			return false;
+		}
+		for (const auto site : LOAD_ROW_CALLS) {
+			if (!callsTo(site, LOAD_ROW)) {
+				return false;
+			}
+		}
+		for (const auto site : WAIT_CALLS) {
+			if (!callsTo(site, WAIT_FOR_LOADER)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void BackgroundLoaderLock::install() {
+		if (!sitesHoldGameBytes()) {
+			mwse::log::getLog() << "background loader lock: a call site does not hold the game's bytes; no site is changed." << std::endl;
+			return;
+		}
+
+		mainHasLock = CreateEventA(nullptr, TRUE, TRUE, nullptr);
+		if (mainHasLock == nullptr) {
+			mwse::log::getLog() << "background loader lock: the event could not be made (error " << GetLastError() << "); no site is changed." << std::endl;
+			return;
+		}
+
+		se::memory::genCallEnforced(LOADER_CALL_FIRST, ADD_REFERENCE, reinterpret_cast<DWORD>(&addReferenceFirst));
+		se::memory::genCallEnforced(LOADER_CALL_SECOND, ADD_REFERENCE, reinterpret_cast<DWORD>(&addReferenceSecond));
+		se::memory::genCallEnforced(MAIN_LOOP_CALL, MAIN_LOOP, reinterpret_cast<DWORD>(&mainLoop));
+		se::memory::genCallUnprotected(FRAME_SLEEP, reinterpret_cast<DWORD>(&frameSleep), 0x6);
+		for (const auto site : LOAD_ROW_CALLS) {
+			se::memory::genCallEnforced(site, LOAD_ROW, reinterpret_cast<DWORD>(&loadExteriorCellRow));
+		}
+		for (const auto site : WAIT_CALLS) {
+			se::memory::genCallEnforced(site, WAIT_FOR_LOADER, reinterpret_cast<DWORD>(&waitForBackgroundThread));
+		}
+		installed = true;
+		writtenTick = GetTickCount();
+
+		mwse::log::getLog() << "background loader lock: on; the loader's calls 0x48ffa7 0x48ffbb, the frame 0x41722d, the frame sleep 0x41be7b,"
+			" the row loads 0x486951 0x48698e, the waits for the loader 0x4c446e 0x4ebd4a 0x5fb445." << std::endl;
+	}
+
+	bool BackgroundLoaderLock::isInstalled() {
+		return installed;
+	}
+
+	void BackgroundLoaderLock::acquireLoader() {
+		// A thread that holds the lock for a frame does not take it again.
+		if (mainDepth > 0) {
+			return;
+		}
+
+		const auto dataHandler = DataHandler::get();
+		const auto pause = reinterpret_cast<volatile char*>(&dataHandler->unknown_0xB50E);
+		const auto parked = reinterpret_cast<volatile char*>(&dataHandler->unknown_0xB50F);
+		for (;;) {
+			// Parked between two references while it waits, so that a wait of the game thread for the loader returns.
+			*parked = 1;
+			if (mainWants != 0 && WaitForSingleObject(mainHasLock, LOADER_WAIT_TIMEOUT_MS) == WAIT_TIMEOUT) {
+				InterlockedIncrement(&counts.loaderWaitTimeouts);
+			}
+			AcquireSRWLockExclusive(&lock);
+			if (*pause == 0) {
+				break;
+			}
+
+			// A pause of the game thread is open: give the lock back until the pause ends.
+			ReleaseSRWLockExclusive(&lock);
+			InterlockedIncrement(&counts.pausesMet);
+			while (*pause != 0) {
+				Sleep(0);
+			}
+		}
+		*parked = 0;
+		loaderHolds = true;
+	}
+
+	void BackgroundLoaderLock::releaseLoader() {
+		if (!loaderHolds) {
+			return;
+		}
+		loaderHolds = false;
+		ReleaseSRWLockExclusive(&lock);
+	}
+
+	// The game thread waits in the kernel. While it waits, the loader runs at no less than normal priority, and its
+	// own priority is put back after the wait.
+	void BackgroundLoaderLock::acquireMain() {
+		checkOrder();
+		if (TryAcquireSRWLockExclusive(&lock)) {
+			return;
+		}
+
+		ResetEvent(mainHasLock);
+		InterlockedExchange(&mainWants, 1);
+
+		const auto dataHandler = DataHandler::get();
+		const auto loader = dataHandler ? dataHandler->backgroundThread : nullptr;
+		const auto saved = loader ? GetThreadPriority(loader) : THREAD_PRIORITY_ERROR_RETURN;
+		const auto raised = saved != THREAD_PRIORITY_ERROR_RETURN && saved < THREAD_PRIORITY_NORMAL
+			&& SetThreadPriority(loader, THREAD_PRIORITY_NORMAL);
+
+		AcquireSRWLockExclusive(&lock);
+
+		if (raised) {
+			SetThreadPriority(loader, saved);
+		}
+		InterlockedExchange(&mainWants, 0);
+		SetEvent(mainHasLock);
+	}
+
+	void BackgroundLoaderLock::releaseMain() {
+		ReleaseSRWLockExclusive(&lock);
+	}
+
+	// At each acquire of the game thread, this thread holds none of the locks that come after this lock in the order.
+	// The archive sections are one for each archive object and are not checked.
+	void BackgroundLoaderLock::checkOrder() {
+		const auto self = GetCurrentThreadId();
+		const auto owned = [self](const CriticalSection* section) {
+			return section != nullptr && DWORD(reinterpret_cast<uintptr_t>(section->OwningThread)) == self;
+		};
+		if (owned(reinterpret_cast<const CriticalSection*>(UPDATE_EFFECTS_SECTION))) {
+			fail(UPDATE_EFFECTS);
+		}
+		const auto dataHandler = DataHandler::get();
+		if (dataHandler != nullptr) {
+			if (owned(dataHandler->criticalSection)) {
+				fail(RESUME_BACKGROUND);
+			}
+			if (owned(dataHandler->criticalSectionAudioEvents)) {
+				fail(AUDIO_LISTS);
+			}
+			if (dataHandler->nonDynamicData != nullptr && owned(&dataHandler->nonDynamicData->criticalSectionSounds)) {
+				fail(RECORDS_SOUNDS);
+			}
+		}
+		if (mwse::lua::LuaManager::currentThreadHoldsState()) {
+			fail(LUA_STATE);
+		}
+	}
+
+	void BackgroundLoaderLock::fail(Check check) {
+		InterlockedIncrement(&counts.checkFailures[check]);
+	}
+
+	void BackgroundLoaderLock::sleep(DWORD milliseconds) {
+		if (!installed || mainDepth == 0) {
+			Sleep(milliseconds);
+			return;
+		}
+
+		InterlockedIncrement(&counts.drainYields);
+		releaseMain();
+		Sleep(milliseconds);
+		acquireMain();
+	}
+
+	BackgroundLoaderLock::Counts BackgroundLoaderLock::snapshot() {
+		const auto read = [](const LONG& value) {
+			return *reinterpret_cast<const volatile LONG*>(&value);
+		};
+
+		Counts now = {};
+		now.frameYields = read(counts.frameYields);
+		now.drainYields = read(counts.drainYields);
+		for (auto i = 0u; i < std::size(now.waits); ++i) {
+			now.waits[i] = read(counts.waits[i]);
+		}
+		now.pausesMet = read(counts.pausesMet);
+		now.rowLoads = read(counts.rowLoads);
+		now.loaderWaitTimeouts = read(counts.loaderWaitTimeouts);
+		for (auto i = 0u; i < CHECK_COUNT; ++i) {
+			now.checkFailures[i] = read(counts.checkFailures[i]);
+		}
+		return now;
+	}
+
+	// The frame yields and the row loads come with every frame or cell crossing. They are written in the line, but a
+	// change of them alone writes no line.
+	bool BackgroundLoaderLock::rareCountsDiffer(const Counts& now, const Counts& before) {
+		if (now.drainYields != before.drainYields || now.pausesMet != before.pausesMet || now.loaderWaitTimeouts != before.loaderWaitTimeouts) {
+			return true;
+		}
+		for (auto i = 0u; i < std::size(now.waits); ++i) {
+			if (now.waits[i] != before.waits[i]) {
+				return true;
+			}
+		}
+		for (auto i = 0u; i < CHECK_COUNT; ++i) {
+			if (now.checkFailures[i] != before.checkFailures[i]) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// The first loader wait timeout and the first failure of each check.
+	bool BackgroundLoaderLock::firstFault(const Counts& now, const Counts& before) {
+		if (before.loaderWaitTimeouts == 0 && now.loaderWaitTimeouts > 0) {
+			return true;
+		}
+		for (auto i = 0u; i < CHECK_COUNT; ++i) {
+			if (before.checkFailures[i] == 0 && now.checkFailures[i] > 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// One line when a rare count changed: at most one each EVENT_LINE_INTERVAL_MS, and a change inside that interval
+	// is written at the first frame after it. A first fault is written at once.
+	void BackgroundLoaderLock::reportEvents() {
+		const auto now = snapshot();
+		if (!rareCountsDiffer(now, written)) {
+			return;
+		}
+
+		const auto tick = GetTickCount();
+		if (!firstFault(now, written) && tick - writtenTick < EVENT_LINE_INTERVAL_MS) {
+			return;
+		}
+
+		writeEventLine(now);
+		written = now;
+		writtenTick = tick;
+	}
+
+	void BackgroundLoaderLock::writeEventLine(const Counts& line) {
+		auto& log = mwse::log::getLog();
+		log << "background loader lock: drain yields " << line.drainYields << "; waits for the loader:";
+		for (auto i = 0u; i < std::size(line.waits); ++i) {
+			log << " " << WAIT_NAMES[i] << " " << line.waits[i];
+		}
+		log << "; pauses met by the loader " << line.pausesMet << "; loader wait timeouts " << line.loaderWaitTimeouts
+			<< "; frame yields " << line.frameYields << "; row loads " << line.rowLoads << "; check failures:";
+		for (auto i = 0u; i < CHECK_COUNT; ++i) {
+			log << " " << CHECK_NAMES[i] << " " << line.checkFailures[i] << (i + 1 < CHECK_COUNT ? "," : ".");
+		}
+		log << std::endl;
+	}
+
+	void __fastcall BackgroundLoaderLock::addReferenceFirst(DataHandler* dataHandler, DWORD, Reference* reference, NI::Node* staticsRoot, NI::Node* pickableRoot, int mode) {
+		acquireLoader();
+		dataHandler->addReferenceToSceneGraphAddScriptInstance(reference, staticsRoot, pickableRoot, mode);
+	}
+
+	void __fastcall BackgroundLoaderLock::addReferenceSecond(DataHandler* dataHandler, DWORD, Reference* reference, NI::Node* staticsRoot, NI::Node* pickableRoot, int mode) {
+		dataHandler->addReferenceToSceneGraphAddScriptInstance(reference, staticsRoot, pickableRoot, mode);
+		releaseLoader();
+	}
+
+	void __fastcall BackgroundLoaderLock::mainLoop(Game* game) {
+		if (mainDepth++ == 0) {
+			acquireMain();
+		}
+
+		game->mainLoop();
+
+		if (--mainDepth == 0) {
+			releaseMain();
+			reportEvents();
+		}
+	}
+
+	void __stdcall BackgroundLoaderLock::frameSleep(DWORD milliseconds) {
+		if (mainDepth == 0) {
+			Sleep(milliseconds);
+			return;
+		}
+
+		InterlockedIncrement(&counts.frameYields);
+		releaseMain();
+		Sleep(milliseconds);
+		acquireMain();
+	}
+
+	void __fastcall BackgroundLoaderLock::loadExteriorCellRow(DataHandler* dataHandler, DWORD, int direction, int coordinate) {
+		InterlockedIncrement(&counts.rowLoads);
+		if (mainDepth == 0) {
+			fail(ROW_LOAD_OUTSIDE_FRAME);
+		}
+		dataHandler->loadExteriorCellRow(direction, coordinate);
+	}
+
+	void __fastcall BackgroundLoaderLock::waitForBackgroundThread(DataHandler* dataHandler) {
+		const auto site = reinterpret_cast<DWORD>(_ReturnAddress()) - 5;
+		for (auto i = 0u; i < std::size(WAIT_CALLS); ++i) {
+			if (WAIT_CALLS[i] == site) {
+				InterlockedIncrement(&counts.waits[i]);
+			}
+		}
+		dataHandler->waitForBackgroundThread();
+	}
+}

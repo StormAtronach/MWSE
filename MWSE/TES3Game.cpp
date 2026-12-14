@@ -64,6 +64,11 @@ namespace TES3 {
 		TES3_Game_renderNextFrame(this, renderType);
 	}
 
+	const auto TES3_Game_mainLoop = reinterpret_cast<void(__thiscall*)(Game*)>(0x41AAF0);
+	void Game::mainLoop() {
+		TES3_Game_mainLoop(this);
+	}
+
 	void Game::applyApplicationIniOverrides() {
 		constexpr auto morrowindIniFile = ".\\Morrowind.ini";
 

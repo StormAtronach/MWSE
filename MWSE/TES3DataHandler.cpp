@@ -1371,6 +1371,21 @@ namespace TES3 {
 		return TES3_DataHandler_updateCellThreadLoader(this, position);
 	}
 
+	const auto TES3_DataHandler_addReferenceToSceneGraphAddScriptInstance = reinterpret_cast<void(__thiscall*)(DataHandler*, Reference*, NI::Node*, NI::Node*, int)>(0x486330);
+	void DataHandler::addReferenceToSceneGraphAddScriptInstance(Reference* reference, NI::Node* staticsRoot, NI::Node* pickableRoot, int mode) {
+		TES3_DataHandler_addReferenceToSceneGraphAddScriptInstance(this, reference, staticsRoot, pickableRoot, mode);
+	}
+
+	const auto TES3_DataHandler_loadExteriorCellRow = reinterpret_cast<void(__thiscall*)(DataHandler*, int, int)>(0x4873D0);
+	void DataHandler::loadExteriorCellRow(int direction, int coordinate) {
+		TES3_DataHandler_loadExteriorCellRow(this, direction, coordinate);
+	}
+
+	const auto TES3_DataHandler_waitForBackgroundThread = reinterpret_cast<void(__thiscall*)(DataHandler*)>(0x48EB10);
+	void DataHandler::waitForBackgroundThread() {
+		TES3_DataHandler_waitForBackgroundThread(this);
+	}
+
 	const auto TES3_DataHandler_updateLightingForExteriorCells = reinterpret_cast<void(__thiscall*)(TES3::DataHandler*)>(0x485C50);
 	void DataHandler::updateLightingForExteriorCells() {
 		TES3_DataHandler_updateLightingForExteriorCells(this);

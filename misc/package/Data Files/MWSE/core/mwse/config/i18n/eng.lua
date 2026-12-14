@@ -38,6 +38,8 @@ return {
 	["skipTeardownAtExit.description"] = "If enabled, the game writes its settings when you quit and then closes at once, without freeing the game world. Use this if the game crashes while it closes. The list of textures and models still loaded at exit is then not written to Warnings.txt. The setting is read when you quit, so a change here applies to this session.",
 	["lockReferenceCounts.label"] = "Lock shared reference counts?",
 	["lockReferenceCounts.description"] = "If enabled, the game changes the reference counts of shared scene objects with locked writes at 57 places. The game thread and the cell loading thread both change these counts. A lost change can free an object that is still in use, and the game can crash later, often when it closes. This setting is read when the game starts, so a change here needs a restart.",
+	["lockBackgroundLoader.label"] = "Lock the background cell loader?",
+	["lockBackgroundLoader.description"] = "If enabled, the cell loading thread waits while the game thread works on a frame, and adds references to the scene only in the gaps between frames. Without this, both threads can change the same scene objects at the same time. Nearby cells can take longer to fill in. This setting is read when the game starts, so a change here needs a restart.",
 	["replaceLightSorting.label"] = "Replace light sorting?",
 	["replaceLightSorting.description"] = "If enabled, the default method of prioritizing lights that affect a mesh is replaced with a new method. This greatly reduces the amount of landscape seams as well as the amount of light popping, but may diminish the impact of carried torches in some environments.",
 	["replaceLightFlicker.label"] = "Replace light flicker?",

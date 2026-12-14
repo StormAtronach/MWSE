@@ -19,6 +19,7 @@ namespace mwse {
 		static bool BufferExitWarnings;
 		static bool SkipTeardownAtExit;
 		static bool LockReferenceCounts;
+		static bool LockBackgroundLoader;
 		static bool UseGlobalAudio;
 		static bool NonExclusiveKeyboard;
 		static bool ReplaceLightSorting;

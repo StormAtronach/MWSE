@@ -210,6 +210,16 @@ local config = {
 				},
 				{
 					class = "OnOffButton",
+					label = i18n("lockBackgroundLoader.label"),
+					description = i18n("lockBackgroundLoader.description"),
+					variable = {
+						id = "LockBackgroundLoader",
+						class = "TableVariable",
+						table = mwseConfig,
+					},
+				},
+				{
+					class = "OnOffButton",
 					label = i18n("replaceLightSorting.label"),
 					description = i18n("replaceLightSorting.description"),
 					variable = {

@@ -139,6 +139,8 @@ namespace TES3 {
 
 		void renderNextFrame(int renderType);
 
+		void mainLoop();
+
 		//
 		// Custom functions.
 		//
