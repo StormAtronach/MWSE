@@ -2337,10 +2337,11 @@ namespace mwse::patch {
 		--self->count;
 	}
 
-	// The engine's EntityList::clear: each object is deleted from the last back, then the list is emptied. The object
-	// list is first detached under its lock, and its objects are then deleted with no lock held.
+	// The engine's EntityList::clear: each object is deleted from the last back, then the list is emptied. With the
+	// lock enabled, the object list is first detached under its lock, and its objects are then deleted with no lock
+	// held.
 	static void __fastcall PatchEntityListClear(se::LinkedObjectList<TES3::Object>* self, DWORD) {
-		if (TES3::NonDynamicData::isObjectList(self)) {
+		if (TES3::NonDynamicData::ObjectListLock::isEnabled() && TES3::NonDynamicData::isObjectList(self)) {
 			auto object = TES3::DataHandler::get()->nonDynamicData->detachObjectList();
 			while (object) {
 				const auto previous = object->previousInCollection;

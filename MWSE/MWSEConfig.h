@@ -24,6 +24,7 @@ namespace mwse {
 		static bool ReplaceLightSorting;
 		static bool ReplaceLightFlicker;
 		static bool CreateFullMinidumps;
+		static bool LockObjectList;
 		static UINT BackgroundLoadPollIntervalMs;
 		static UINT LightFlickerReferenceFPS;
 		static UINT BuildNumber;

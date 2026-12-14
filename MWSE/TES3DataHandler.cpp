@@ -1149,9 +1149,18 @@ namespace TES3 {
 	}
 
 	SRWLOCK NonDynamicData::ObjectListLock::listLock = SRWLOCK_INIT;
+	std::atomic<bool> NonDynamicData::ObjectListLock::enabled = true;
+
+	void NonDynamicData::ObjectListLock::setEnabled(bool enable) {
+		enabled.store(enable);
+	}
+
+	bool NonDynamicData::ObjectListLock::isEnabled() {
+		return enabled.load(std::memory_order_relaxed);
+	}
 
 	NonDynamicData::ObjectListLock::ObjectListLock(const void* collection, Access access) :
-		held(isObjectList(collection)),
+		held(isEnabled() && isObjectList(collection)),
 		access(access)
 	{
 		if (!held) {
