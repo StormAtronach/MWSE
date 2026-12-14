@@ -23,7 +23,7 @@ namespace NI {
 			void appendRelative(DWORD stubAddress, DWORD target);
 		};
 
-		static constexpr size_t SITE_COUNT = 40;
+		static constexpr size_t SITE_COUNT = 41;
 		static constexpr size_t READ_LENGTH = 16;
 
 		static const Site sites[SITE_COUNT];

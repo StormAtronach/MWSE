@@ -45,6 +45,7 @@ namespace NI {
 		{ 0x6F53CA, 10, "NiRenderer::BeginBatch", "the batch's effect state" },
 		{ 0x6A9EEB, 7, "NiDX8Renderer::dtor", "the current property state (release)" },
 		{ 0x6EAC1A, 7, "NiAVObject::dtor", "the first property of the list (release)" },
+		{ 0x430F83, 5, "NiPropertyList::getProperty", "the returned object" },
 	};
 
 	// The modrm bytes of the [r+4] operand of a site's increment.
