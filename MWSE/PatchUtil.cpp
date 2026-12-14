@@ -2140,6 +2140,12 @@ namespace mwse::patch {
 	static void __stdcall PatchBackgroundLoadSleep(DWORD) {
 		lua::LuaManager::getInstance().sleepYieldingStateLock(Configuration::BackgroundLoadPollIntervalMs);
 	}
+
+	// Replacement for the Sleep() call inside DataHandler::waitForBackgroundThread's polling loop. It keeps the
+	// interval of the call site.
+	static void __stdcall PatchBackgroundThreadWaitSleep(DWORD milliseconds) {
+		lua::LuaManager::getInstance().sleepYieldingStateLock(milliseconds);
+	}
 	
 	//
 	// Patch: Implement map-based lookup of cells by ID.
@@ -3624,6 +3630,20 @@ namespace mwse::patch {
 		// is a 6-byte `FF 15 [IAT_Sleep]` indirect call at 0x48F88E; the
 		// preceding `push 64h` is left in place and ignored by the wrapper.
 		genCallUnprotected(0x48F88E, reinterpret_cast<DWORD>(PatchBackgroundLoadSleep), 0x6);
+
+		// Patch: Replace the Sleep() of DataHandler::waitForBackgroundThread's polling loop with a wrapper that gives up
+		// the Lua state while it sleeps, as the background-load sleep does.
+		{
+			constexpr BYTE loadSleep[] = { 0x8B, 0x3D, 0xEC, 0x60, 0x74, 0x00 }; // mov edi, ds:Sleep
+			if (se::memory::matchesBytes(0x48EB2F, loadSleep, sizeof(loadSleep))) {
+				BYTE loadWaitSleep[] = { 0xBF, 0x00, 0x00, 0x00, 0x00, 0x90 }; // mov edi, PatchBackgroundThreadWaitSleep; nop
+				*reinterpret_cast<DWORD*>(&loadWaitSleep[1]) = reinterpret_cast<DWORD>(&PatchBackgroundThreadWaitSleep);
+				writeBytesUnprotected(0x48EB2F, loadWaitSleep, sizeof(loadWaitSleep));
+			}
+			else {
+				mwse::log::getLog() << "[MWSE] Skipped the wait-for-loader sleep patch: the code at 0x48EB2F is not the expected code." << std::endl;
+			}
+		}
 
 		// Patch: Fix NiFlipController losing its affectedMap on clone.
 		if (Configuration::PatchNiFlipController) {
