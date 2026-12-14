@@ -77,6 +77,11 @@ namespace se::windows {
 
 		void callOriginalFunction();
 
+		// Calls the original procedure through CallWindowProcA. Use it for a procedure that
+		// SetWindowLongPtrA gave back: for a window whose procedure was Unicode, that value is a
+		// handle, which only CallWindowProc may call.
+		void callOriginalWindowProc();
+
 		bool hasResult() const;
 		LRESULT getResult() const;
 		void setResult(LRESULT result);

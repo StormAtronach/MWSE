@@ -379,6 +379,10 @@ namespace se::windows {
 		m_Result = m_OriginalFunction(getWindowHandle(), getMessage(), getWParam(), getLParam());
 	}
 
+	void DialogProcContext::callOriginalWindowProc() {
+		m_Result = CallWindowProcA(m_OriginalFunction, getWindowHandle(), getMessage(), getWParam(), getLParam());
+	}
+
 	bool DialogProcContext::hasResult() const {
 		return m_Result.has_value();
 	}
