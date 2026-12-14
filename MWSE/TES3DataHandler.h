@@ -278,8 +278,8 @@ namespace TES3 {
 		// The lock of the object list (list). The main thread and the loader thread both write the list.
 		//
 
-		// Holds the lock for its scope when `collection` is the object list, and nothing otherwise: exclusive for a
-		// writer of the list, shared for a walk of the list on the loader thread.
+		// Holds the lock for its scope when the lock is enabled and `collection` is the object list, and nothing
+		// otherwise: exclusive for a writer of the list, shared for a walk of the list on the loader thread.
 		class ObjectListLock {
 		public:
 			enum class Access { Exclusive, Shared };
@@ -290,8 +290,14 @@ namespace TES3 {
 			ObjectListLock(const ObjectListLock&) = delete;
 			ObjectListLock& operator=(const ObjectListLock&) = delete;
 
+			// The setting LockObjectList, set once at startup. A lock object keeps what it took, so it releases
+			// the same lock after a change.
+			static void setEnabled(bool enable);
+			static bool isEnabled();
+
 		private:
 			static SRWLOCK listLock;
+			static std::atomic<bool> enabled;
 
 			bool held;
 			Access access;

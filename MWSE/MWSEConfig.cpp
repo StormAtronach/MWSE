@@ -28,6 +28,7 @@ namespace mwse {
 	bool Configuration::ReplaceLightSorting = true;
 	bool Configuration::ReplaceLightFlicker = true;
 	bool Configuration::CreateFullMinidumps = false;
+	bool Configuration::LockObjectList = true;
 	UINT Configuration::BackgroundLoadPollIntervalMs = 5;
 	UINT Configuration::LightFlickerReferenceFPS = 15;
 #ifdef APPVEYOR_BUILD_NUMBER
@@ -86,6 +87,7 @@ namespace mwse {
 		DECLARE_CONFIG(ReplaceLightSorting)
 		DECLARE_CONFIG(ReplaceLightFlicker)
 		DECLARE_CONFIG(CreateFullMinidumps)
+		DECLARE_CONFIG(LockObjectList)
 		DECLARE_CONFIG(BackgroundLoadPollIntervalMs)
 		DECLARE_CONFIG(LightFlickerReferenceFPS)
 		DECLARE_CONFIG(BuildNumber)

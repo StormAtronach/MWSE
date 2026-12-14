@@ -5065,6 +5065,12 @@ namespace mwse::lua {
 			return;
 		}
 
+		// The lock of the object list, after MWSE.json is read and before any mod runs.
+		TES3::NonDynamicData::ObjectListLock::setEnabled(Configuration::LockObjectList);
+		if (!Configuration::LockObjectList) {
+			log::getLog() << "object list: the lock is off (LockObjectList)." << std::endl;
+		}
+
 		// Lock the engine's shared reference count writes, after MWSE.json is read and before any mod runs.
 		if (Configuration::LockReferenceCounts) {
 			NI::RefCountLocks::install();
