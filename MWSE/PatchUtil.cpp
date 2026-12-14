@@ -2100,7 +2100,7 @@ namespace mwse::patch {
 		}
 
 		if (!context.hasResult()) {
-			context.callOriginalFunction();
+			context.callOriginalWindowProc();
 		}
 
 		return context.getResult();
@@ -2118,10 +2118,19 @@ namespace mwse::patch {
 			PatchWindProc_CursorHitTest(context, worldController->Win32_hWndParent);
 		}
 		else {
-			context.callOriginalFunction();
+			context.callOriginalWindowProc();
 		}
 
 		return context.getResult();
+	}
+
+	// For a window whose procedure is Unicode (another program's subclass, such as ReShade's),
+	// SetWindowLongPtrA gives back a handle, not an address. The subclass calls it through
+	// CallWindowProcA. Read before the subclass: an ANSI procedure makes the window ANSI.
+	static void LogUnicodeWindowProc(HWND hWnd, const char* windowName) {
+		if (IsWindowUnicode(hWnd)) {
+			log::getLog() << "[MWSE] The procedure of the " << windowName << " before MWSE's subclass is Unicode; MWSE calls it through CallWindowProcA." << std::endl;
+		}
 	}
 
 	// Replacement for the Sleep() call inside DataHandler::sub_48F5F0's
@@ -3568,6 +3577,7 @@ namespace mwse::patch {
 		using se::memory::writeBytesUnprotected;
 
 		// Patch: Be better about showing/hiding the cursor.
+		LogUnicodeWindowProc(TES3::WorldController::get()->Win32_hWndParent, "main window");
 		originalWindowProc = (WNDPROC)SetWindowLongPtr(TES3::WorldController::get()->Win32_hWndParent, GWLP_WNDPROC, (LONG_PTR)PatchWindProc);
 
 		// Patch: Do not acquire the mouse while it is free until a click, and hide the click that takes it.
@@ -3685,6 +3695,7 @@ namespace mwse::patch {
 		// Patch: Set the cursor at the hit tests of the device window.
 		const auto worldController = TES3::WorldController::get();
 		if (worldController && worldController->Win32_hWnd && worldController->Win32_hWnd != worldController->Win32_hWndParent) {
+			LogUnicodeWindowProc(worldController->Win32_hWnd, "device window");
 			const auto previous = (WNDPROC)SetWindowLongPtr(worldController->Win32_hWnd, GWLP_WNDPROC, (LONG_PTR)PatchDeviceWindProc);
 			if (previous) {
 				originalDeviceWindowProc = previous;
