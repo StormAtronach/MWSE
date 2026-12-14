@@ -22,7 +22,7 @@ namespace mwse {
 	bool Configuration::BufferExitWarnings = true;
 	bool Configuration::SkipTeardownAtExit = false;
 	bool Configuration::LockReferenceCounts = true;
-	bool Configuration::LockBackgroundLoader = false;
+	bool Configuration::LockBackgroundLoader = true;
 	bool Configuration::UseGlobalAudio = false;
 	bool Configuration::NonExclusiveKeyboard = false;
 	bool Configuration::ReplaceLightSorting = true;
