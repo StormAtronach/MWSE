@@ -235,6 +235,7 @@
     <ClInclude Include="TES3Archive.h" />
     <ClInclude Include="TES3Birthsign.h" />
     <ClInclude Include="TES3BirthsignLua.h" />
+    <ClInclude Include="TES3BackgroundLoaderLock.h" />
     <ClInclude Include="TES3BodyPartManager.h" />
     <ClInclude Include="TES3CriticalSection.h" />
     <ClInclude Include="TES3GoldData.h" />
@@ -718,6 +719,7 @@
     <ClCompile Include="TES3AIConfig.cpp" />
     <ClCompile Include="TES3Birthsign.cpp" />
     <ClCompile Include="TES3BirthsignLua.cpp" />
+    <ClCompile Include="TES3BackgroundLoaderLock.cpp" />
     <ClCompile Include="TES3BodyPartManager.cpp" />
     <ClCompile Include="TES3Clothing.cpp" />
     <ClCompile Include="TES3Creature.cpp" />

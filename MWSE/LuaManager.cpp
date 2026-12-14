@@ -26,6 +26,7 @@
 #include "TES3Apparatus.h"
 #include "TES3Archive.h"
 #include "TES3AudioController.h"
+#include "TES3BackgroundLoaderLock.h"
 #include "TES3BodyPart.h"
 #include "TES3BodyPartManager.h"
 #include "TES3Book.h"
@@ -4975,9 +4976,12 @@ namespace mwse::lua {
 	}
 
 	void LuaManager::sleepYieldingStateLock(DWORD milliseconds) {
+		// The Lua state comes after the background loader lock in the lock order. When that lock is installed, the sleep
+		// gives up the Lua state first, then the background loader lock.
 		const auto holds = threadStateLockHolds;
-		if (holds == 0 || stateLockWaiters == 0) {
-			Sleep(milliseconds);
+		const auto loaderLock = TES3::BackgroundLoaderLock::isInstalled();
+		if (holds == 0 || (stateLockWaiters == 0 && !loaderLock)) {
+			TES3::BackgroundLoaderLock::sleep(milliseconds);
 			return;
 		}
 
@@ -4985,7 +4989,7 @@ namespace mwse::lua {
 			stateThreadMutex.unlock();
 		}
 		threadStateLockHolds = 0;
-		Sleep(milliseconds);
+		TES3::BackgroundLoaderLock::sleep(milliseconds);
 		for (auto i = 0u; i < holds; i++) {
 			stateThreadMutex.lock();
 		}
@@ -5067,6 +5071,14 @@ namespace mwse::lua {
 		}
 		else {
 			log::getLog() << "reference counts: the locks are off (LockReferenceCounts)." << std::endl;
+		}
+
+		// The background loader lock, before Game::initialize: the loader thread does not exist yet.
+		if (Configuration::LockBackgroundLoader) {
+			TES3::BackgroundLoaderLock::install();
+		}
+		else {
+			log::getLog() << "background loader lock: off (LockBackgroundLoader)." << std::endl;
 		}
 
 		// Bind libraries.
