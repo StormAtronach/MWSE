@@ -4,7 +4,49 @@
 #include "MemoryUtil.h"
 
 namespace NI {
-	const RefCountLocks::Site RefCountLocks::sites[SITE_COUNT] = {
+	// The exact sites: each stub has the other instructions of the span, unchanged, beside the locked count change. A
+	// load, increment and store becomes `mov r,1; lock xadd [b+4],r; inc r`: r holds the new count and inc sets the
+	// flags. No path after a span reads CF before it writes it (lock xadd writes CF, inc does not).
+	const RefCountLocks::ExactSite RefCountLocks::exactSites[EXACT_SITE_COUNT] = {
+		// inc [eax+4]; jmp short 0x6EBC51. The stub does lock inc [eax+4] and jumps to the target of that jump.
+		{ 0x6EBC40, 5, 0x0C, { 0xFF, 0x40, 0x04, 0xEB, 0x0C }, 4, { 0xF0, 0xFF, 0x40, 0x04 }, "NiAVObject::CopyPropertyList" },
+		// mov [esi],edi; inc [edi+4]
+		{ 0x4058CE, 5, 0, { 0x89, 0x3E, 0xFF, 0x47, 0x04 }, 6, { 0x89, 0x3E, 0xF0, 0xFF, 0x47, 0x04 }, "NiPropertyList::AddHead" },
+		// jz over the next two; mov [esi],ecx; inc [ecx+4]. The stub's jz lands on its own jump back.
+		{ 0x405924, 7, 0, { 0x74, 0x05, 0x89, 0x0E, 0xFF, 0x41, 0x04 }, 8, { 0x74, 0x06, 0x89, 0x0E, 0xF0, 0xFF, 0x41, 0x04 }, "NiPropertyList::SetProperty" },
+		// mov ecx,[eax+4]; inc ecx; mov [eax+4],ecx
+		{ 0x6EADD1, 7, 0, { 0x8B, 0x48, 0x04, 0x41, 0x89, 0x48, 0x04 }, 11, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x48, 0x04, 0x41 }, "NiAVObject::GetProperty" },
+		{ 0x6EAED7, 7, 0, { 0x8B, 0x48, 0x04, 0x41, 0x89, 0x48, 0x04 }, 11, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x48, 0x04, 0x41 }, "NiAVObject::RemoveProperty" },
+		{ 0x6EAFB2, 7, 0, { 0x8B, 0x48, 0x04, 0x41, 0x89, 0x48, 0x04 }, 11, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x48, 0x04, 0x41 }, "NiAVObject::RemoveProperty" },
+		// mov edx,[ebp+4]; lea edi,[ecx+88h]; inc edx; mov ecx,edi; mov [esp+34h],esp; mov [ebp+4],edx. The stub is reached
+		// by a jump, so esp is the same.
+		{ 0x47BE9C, 19, 0, { 0x8B, 0x55, 0x04, 0x8D, 0xB9, 0x88, 0x00, 0x00, 0x00, 0x42, 0x8B, 0xCF, 0x89, 0x64, 0x24, 0x34, 0x89, 0x55, 0x04 },
+			23, { 0xBA, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x55, 0x04, 0x42, 0x8D, 0xB9, 0x88, 0x00, 0x00, 0x00, 0x8B, 0xCF, 0x89, 0x64, 0x24, 0x34 },
+			"game_enchantedTextureEffect_addGlossMapRecursive" },
+		// mov eax,[edi+4]; inc eax; mov [edi+4],eax
+		{ 0x6F3F31, 7, 0, { 0x8B, 0x47, 0x04, 0x40, 0x89, 0x47, 0x04 }, 11, { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x47, 0x04, 0x40 }, "NiGeometry::SetModelData" },
+		// mov ecx,[ebp+4]; inc ecx; mov eax,ecx; mov [ebp+4],ecx; dec eax; mov [ebp+4],eax: an increment and its release, then
+		// jnz. MGE XE's texture upload patch can hold this site (TEXTURE_UPLOAD_SITE).
+		{ 0x6BFD3B, 13, 0, { 0x8B, 0x4D, 0x04, 0x41, 0x8B, 0xC1, 0x89, 0x4D, 0x04, 0x48, 0x89, 0x45, 0x04 },
+			22, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x4D, 0x04, 0x41, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0, 0x0F, 0xC1, 0x45, 0x04, 0x48 },
+			"NiDX8SourceTextureData_static::Create" },
+		// mov ecx,[eax+4]; mov ebp,eax; inc ecx; mov [esp+10h],ebp; mov [eax+4],ecx
+		{ 0x474281, 13, 0, { 0x8B, 0x48, 0x04, 0x8B, 0xE8, 0x41, 0x89, 0x6C, 0x24, 0x10, 0x89, 0x48, 0x04 },
+			17, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x48, 0x04, 0x41, 0x8B, 0xE8, 0x89, 0x6C, 0x24, 0x10 }, "BodyPartManager::updateForReference" },
+		{ 0x4742FA, 13, 0, { 0x8B, 0x48, 0x04, 0x8B, 0xE8, 0x41, 0x89, 0x6C, 0x24, 0x10, 0x89, 0x48, 0x04 },
+			17, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x48, 0x04, 0x41, 0x8B, 0xE8, 0x89, 0x6C, 0x24, 0x10 }, "BodyPartManager::updateForReference" },
+		// inc [esi+4]; mov ecx,[0x7C8B00]
+		{ 0x47658B, 9, 0, { 0xFF, 0x46, 0x04, 0x8B, 0x0D, 0x00, 0x8B, 0x7C, 0x00 }, 10, { 0xF0, 0xFF, 0x46, 0x04, 0x8B, 0x0D, 0x00, 0x8B, 0x7C, 0x00 }, "BSMirroredNode::CreateClone" },
+		// mov eax,[esi+4]; inc eax; pop edi; mov [esi+4],eax
+		{ 0x6D29BA, 8, 0, { 0x8B, 0x46, 0x04, 0x40, 0x5F, 0x89, 0x46, 0x04 }, 12, { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x46, 0x04, 0x40, 0x5F }, "NiParticles::UpdateEffectsDownward" },
+		// mov eax,[ebx+4]; pop edi; inc eax; pop esi; mov [ebx+4],eax
+		{ 0x6D2A70, 9, 0, { 0x8B, 0x43, 0x04, 0x5F, 0x40, 0x5E, 0x89, 0x43, 0x04 }, 13, { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x43, 0x04, 0x40, 0x5F, 0x5E }, "NiParticles::UpdateEffectsDownward" },
+		{ 0x6F4316, 8, 0, { 0x8B, 0x46, 0x04, 0x40, 0x5F, 0x89, 0x46, 0x04 }, 12, { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x46, 0x04, 0x40, 0x5F }, "NiGeometry::UpdateEffectsDownward" },
+		{ 0x6EB29B, 13, 0, { 0x8B, 0x48, 0x04, 0x8B, 0xE8, 0x41, 0x89, 0x6C, 0x24, 0x10, 0x89, 0x48, 0x04 },
+			17, { 0xB9, 0x01, 0x00, 0x00, 0x00, 0xF0, 0x0F, 0xC1, 0x48, 0x04, 0x41, 0x8B, 0xE8, 0x89, 0x6C, 0x24, 0x10 }, "NiAVObject::PushLocalProperties" },
+	};
+
+	const RefCountLocks::Site RefCountLocks::sites[PATTERN_SITE_COUNT] = {
 		{ 0x6FE39F, 5, "NiPropertyState::reset", "default alpha" },
 		{ 0x6FE3BF, 5, "NiPropertyState::reset", "default fog" },
 		{ 0x6FE3DF, 5, "NiPropertyState::reset", "default material" },
@@ -195,28 +237,101 @@ namespace NI {
 		return true;
 	}
 
-	void RefCountLocks::logRefusal(const Site& site, const char* reason) {
+	RefCountLocks::Stub RefCountLocks::buildExactStub(const ExactSite& site, DWORD stubAddress) {
+		if (site.length > EXACT_MAX_LENGTH || site.bodyLength > EXACT_MAX_BODY) {
+			return {};
+		}
+
+		Stub stub;
+		for (auto i = 0u; i < site.bodyLength; ++i) {
+			stub.append({ site.body[i] });
+		}
+
+		// jmp back to the end of the site, or past it by exitDelta.
+		stub.append({ 0xE9 });
+		stub.appendRelative(stubAddress, site.address + site.length + site.exitDelta);
+		if (stub.size > Stub::MAX_SIZE) {
+			return {};
+		}
+		stub.siteLength = site.length;
+		return stub;
+	}
+
+	RefCountLocks::ExactState RefCountLocks::exactState(const ExactSite& site, const BYTE* bytes) {
+		if (site.length <= EXACT_MAX_LENGTH && std::equal(site.expected, site.expected + site.length, bytes)) {
+			return ExactState::Game;
+		}
+		if (site.address == TEXTURE_UPLOAD_SITE && holdsTextureUploadPatch(bytes)) {
+			return ExactState::TextureUploadPatch;
+		}
+		return ExactState::Other;
+	}
+
+	bool RefCountLocks::holdsTextureUploadPatch(const BYTE* bytes) {
+		// MGE XE G7: mov edx, [esp+10h]; push edx; push ebp; push esi; mov eax, <MGE XE>; call eax; jmp short +8.
+		// The old MGE XE: the same without the push ebp, and jmp short +9. -1 is the address of MGE XE, any value.
+		static constexpr int G7_FORM[] = { 0x8B, 0x54, 0x24, 0x10, 0x52, 0x55, 0x56, 0xB8, -1, -1, -1, -1, 0xFF, 0xD0, 0xEB, 0x08 };
+		static constexpr int OLD_FORM[] = { 0x8B, 0x54, 0x24, 0x10, 0x52, 0x56, 0xB8, -1, -1, -1, -1, 0xFF, 0xD0, 0xEB, 0x09 };
+		const auto holds = [bytes](const auto& form) {
+			return std::equal(std::begin(form), std::end(form), bytes, [](int expected, BYTE actual) {
+				return expected < 0 || expected == actual;
+			});
+		};
+		return holds(G7_FORM) || holds(OLD_FORM);
+	}
+
+	const RefCountLocks::Site* RefCountLocks::firstRefusedPatternSite() {
+		for (const auto& site : sites) {
+			if (buildStub(site.address, reinterpret_cast<const BYTE*>(site.address), 0).siteLength != site.length) {
+				return &site;
+			}
+		}
+		return nullptr;
+	}
+
+	const RefCountLocks::ExactSite* RefCountLocks::firstRefusedExactSite() {
+		for (const auto& site : exactSites) {
+			const auto state = exactState(site, reinterpret_cast<const BYTE*>(site.address));
+			if (state == ExactState::Other || buildExactStub(site, 0).siteLength != site.length) {
+				return &site;
+			}
+		}
+		return nullptr;
+	}
+
+	void RefCountLocks::logRefusal(const char* group, DWORD address, unsigned int length, const char* what) {
 		auto& log = mwse::log::getLog();
-		log << "reference counts: 0 of " << SITE_COUNT << " sites locked: the bytes at 0x" << std::hex << site.address
-			<< " (" << site.function << ", " << site.slot << ") are";
-		const auto bytes = reinterpret_cast<const BYTE*>(site.address);
-		for (auto i = 0u; i < site.length; ++i) {
+		log << "reference counts: the " << group << " sites are refused: the bytes at 0x" << std::hex << address << " (" << what << ") are";
+		const auto bytes = reinterpret_cast<const BYTE*>(address);
+		for (auto i = 0u; i < length; ++i) {
 			log << " " << std::setw(2) << std::setfill('0') << int(bytes[i]);
 		}
-		log << std::dec << std::setfill(' ') << ", " << reason << "; all sites are refused." << std::endl;
+		log << std::dec << std::setfill(' ') << ", not the game's." << std::endl;
 	}
 
 	size_t RefCountLocks::install() {
-		// Check every site before the first write.
-		for (const auto& site : sites) {
-			const auto bytes = reinterpret_cast<const BYTE*>(site.address);
-			if (buildStub(site.address, bytes, 0).siteLength != site.length) {
-				logRefusal(site, "not the game's");
-				return 0;
-			}
+		// Check every site of both groups before the first write.
+		const auto refusedPattern = firstRefusedPatternSite();
+		if (refusedPattern) {
+			const auto what = std::string(refusedPattern->function) + ", " + refusedPattern->slot;
+			logRefusal("pattern", refusedPattern->address, refusedPattern->length, what.c_str());
+		}
+		const auto refusedExact = firstRefusedExactSite();
+		if (refusedExact) {
+			logRefusal("exact", refusedExact->address, refusedExact->length, refusedExact->function);
 		}
 
-		// One block for all stubs, never freed.
+		const auto isUploadPatchHeld = [](const ExactSite& site) {
+			return exactState(site, reinterpret_cast<const BYTE*>(site.address)) == ExactState::TextureUploadPatch;
+		};
+		const auto uploadPatchHeld = !refusedExact && std::any_of(std::begin(exactSites), std::end(exactSites), isUploadPatchHeld);
+		const size_t lockedCount = (refusedPattern ? 0 : PATTERN_SITE_COUNT) + (refusedExact ? 0 : EXACT_SITE_COUNT - (uploadPatchHeld ? 1 : 0));
+		if (lockedCount == 0) {
+			mwse::log::getLog() << "reference counts: 0 of " << SITE_COUNT << " sites locked." << std::endl;
+			return 0;
+		}
+
+		// One block for all stubs, never freed: pattern site i in slot i, exact site j in slot PATTERN_SITE_COUNT + j.
 		const auto block = static_cast<BYTE*>(VirtualAlloc(nullptr, SITE_COUNT * Stub::MAX_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
 		if (block == nullptr) {
 			mwse::log::getLog() << "reference counts: 0 of " << SITE_COUNT << " sites locked: no memory for the stubs (error " << GetLastError() << ")." << std::endl;
@@ -225,19 +340,41 @@ namespace NI {
 		std::fill_n(block, SITE_COUNT * Stub::MAX_SIZE, BYTE(0xCC));
 
 		auto& log = mwse::log::getLog();
-		log << "reference counts: " << SITE_COUNT << " of " << SITE_COUNT << " sites locked:" << std::hex;
-		for (auto i = 0u; i < SITE_COUNT; ++i) {
-			const auto& site = sites[i];
-			const auto stubAddress = reinterpret_cast<DWORD>(block + i * Stub::MAX_SIZE);
-			const auto stub = buildStub(site.address, reinterpret_cast<const BYTE*>(site.address), stubAddress);
-			std::copy_n(stub.code, stub.size, block + i * Stub::MAX_SIZE);
-			se::memory::genJumpUnprotected(site.address, stubAddress, site.length);
-			log << " 0x" << site.address;
+		log << "reference counts: " << lockedCount << " of " << SITE_COUNT << " sites locked:" << std::hex;
+		const auto stubAddressOf = [block](size_t slot) {
+			return reinterpret_cast<DWORD>(block + slot * Stub::MAX_SIZE);
+		};
+		const auto lock = [&](size_t slot, DWORD siteAddress, unsigned int siteLength, const Stub& stub) {
+			std::copy_n(stub.code, stub.size, block + slot * Stub::MAX_SIZE);
+			se::memory::genJumpUnprotected(siteAddress, stubAddressOf(slot), siteLength);
+			log << " 0x" << siteAddress;
+		};
+
+		if (!refusedPattern) {
+			for (auto i = 0u; i < PATTERN_SITE_COUNT; ++i) {
+				const auto& site = sites[i];
+				lock(i, site.address, site.length, buildStub(site.address, reinterpret_cast<const BYTE*>(site.address), stubAddressOf(i)));
+			}
+		}
+
+		if (!refusedExact) {
+			for (auto j = 0u; j < EXACT_SITE_COUNT; ++j) {
+				const auto& site = exactSites[j];
+				if (isUploadPatchHeld(site)) {
+					continue;
+				}
+				const auto slot = PATTERN_SITE_COUNT + j;
+				lock(slot, site.address, site.length, buildExactStub(site, stubAddressOf(slot)));
+			}
+		}
+
+		if (uploadPatchHeld) {
+			log << "; 0x" << TEXTURE_UPLOAD_SITE << " holds MGE XE's texture upload patch";
 		}
 		log << std::dec << std::endl;
 
 		DWORD oldProtect = 0;
 		VirtualProtect(block, SITE_COUNT * Stub::MAX_SIZE, PAGE_EXECUTE_READ, &oldProtect);
-		return SITE_COUNT;
+		return lockedCount;
 	}
 }
