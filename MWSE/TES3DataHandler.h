@@ -540,6 +540,10 @@ namespace TES3 {
 		// Stops the loader, then loads one row of three exterior cells on this thread.
 		void loadExteriorCellRow(int direction, int coordinate);
 		void waitForBackgroundThread();
+		// Unloads one cell of the exterior buffer that the background grid does not keep. With onlyWhenFull, only when
+		// the buffer has no free slot. Returns true when it unloaded a cell.
+		bool unloadBufferedExteriorCell(bool onlyWhenFull);
+		void registerLoadedExteriorCell(Cell* cell);
 		void updateLightingForExteriorCells();
 		void updateLightsBetweenCells(Cell* cell, Cell* otherCell);
 		void relightExteriorCellsAfterCross();

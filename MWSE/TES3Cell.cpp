@@ -135,6 +135,11 @@ namespace TES3 {
 		return publishSceneRoot(&staticObjectsRoot, root);
 	}
 
+	const auto TES3_Cell_scanClearRespawnCorpses = reinterpret_cast<int(__thiscall*)(Cell*)>(0x4E29B0);
+	int Cell::scanClearRespawnCorpses() {
+		return TES3_Cell_scanClearRespawnCorpses(this);
+	}
+
 	NI::BSAnimationManager* Cell::createSceneRoot() const {
 		const auto root = NI::BSAnimationManager::create();
 		root->incrementRefCount();

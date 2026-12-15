@@ -1,5 +1,6 @@
 #include "TES3BackgroundLoaderLock.h"
 
+#include "TES3Cell.h"
 #include "TES3CriticalSection.h"
 #include "TES3DataHandler.h"
 #include "TES3Game.h"
@@ -53,6 +54,11 @@ namespace TES3 {
 				return false;
 			}
 		}
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			if (!callsTo(DESTROY_CALLS[i], DESTROY_TARGETS[i])) {
+				return false;
+			}
+		}
 		return true;
 	}
 
@@ -78,12 +84,22 @@ namespace TES3 {
 		for (const auto site : WAIT_CALLS) {
 			se::memory::genCallEnforced(site, WAIT_FOR_LOADER, reinterpret_cast<DWORD>(&waitForBackgroundThread));
 		}
+		const DWORD destroyWrappers[std::size(DESTROY_CALLS)] = {
+			reinterpret_cast<DWORD>(&unloadBufferedExteriorCell),
+			reinterpret_cast<DWORD>(&scanClearRespawnCorpses),
+			reinterpret_cast<DWORD>(&registerLoadedExteriorCell),
+			reinterpret_cast<DWORD>(&registerLoadedExteriorCell),
+		};
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			se::memory::genCallEnforced(DESTROY_CALLS[i], DESTROY_TARGETS[i], destroyWrappers[i]);
+		}
 		QueryPerformanceFrequency(&frequency);
 		installed = true;
 		writtenTick = GetTickCount();
 
 		mwse::log::getLog() << "background loader lock: on; the loader's calls 0x48ffa7 0x48ffbb, the frame 0x41722d, the frame sleep 0x41be7b,"
-			" the row loads 0x486951 0x48698e, the waits for the loader 0x4c446e 0x4ebd4a 0x5fb445." << std::endl;
+			" the row loads 0x486951 0x48698e, the waits for the loader 0x4c446e 0x4ebd4a 0x5fb445,"
+			" the loader's destroy calls 0x48feb5 0x48ff18 0x48fff5 0x490028." << std::endl;
 	}
 
 	bool BackgroundLoaderLock::isInstalled() {
@@ -119,6 +135,44 @@ namespace TES3 {
 		}
 		*parked = 0;
 		loaderHolds = true;
+	}
+
+	// The acquire of a destroy span: no park and no pause check (see the header). A wait of the game thread for the
+	// loader gives the lock up in its poll sleep, so this acquire ends.
+	void BackgroundLoaderLock::acquireLoaderPlain() {
+		if (mainWants != 0 && WaitForSingleObject(mainHasLock, LOADER_WAIT_TIMEOUT_MS) == WAIT_TIMEOUT) {
+			InterlockedIncrement(&counts.loaderWaitTimeouts);
+		}
+		AcquireSRWLockExclusive(&lock);
+		loaderHolds = true;
+	}
+
+	BackgroundLoaderLock::DestroySpan::DestroySpan(DWORD returnAddress) : site(-1), took(false), start(0) {
+		const auto callSite = returnAddress - 5;
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			if (DESTROY_CALLS[i] == callSite) {
+				site = int(i);
+			}
+		}
+
+		// A thread that already holds the lock (the frame, or a loader span) does not take it again.
+		if (mainDepth > 0 || loaderHolds) {
+			return;
+		}
+		acquireLoaderPlain();
+		took = true;
+		start = timestamp();
+	}
+
+	BackgroundLoaderLock::DestroySpan::~DestroySpan() {
+		if (!took) {
+			return;
+		}
+		if (site >= 0) {
+			InterlockedIncrement(&counts.destroySpans[site]);
+			raiseTo(counts.destroyLongestMicroseconds[site], microsecondsSince(start));
+		}
+		releaseLoader();
 	}
 
 	void BackgroundLoaderLock::releaseLoader() {
@@ -409,5 +463,20 @@ namespace TES3 {
 			}
 		}
 		dataHandler->waitForBackgroundThread();
+	}
+
+	bool __fastcall BackgroundLoaderLock::unloadBufferedExteriorCell(DataHandler* dataHandler, DWORD, bool onlyWhenFull) {
+		const DestroySpan span(reinterpret_cast<DWORD>(_ReturnAddress()));
+		return dataHandler->unloadBufferedExteriorCell(onlyWhenFull);
+	}
+
+	int __fastcall BackgroundLoaderLock::scanClearRespawnCorpses(Cell* cell) {
+		const DestroySpan span(reinterpret_cast<DWORD>(_ReturnAddress()));
+		return cell->scanClearRespawnCorpses();
+	}
+
+	void __fastcall BackgroundLoaderLock::registerLoadedExteriorCell(DataHandler* dataHandler, DWORD, Cell* cell) {
+		const DestroySpan span(reinterpret_cast<DWORD>(_ReturnAddress()));
+		dataHandler->registerLoadedExteriorCell(cell);
 	}
 }

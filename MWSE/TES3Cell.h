@@ -189,6 +189,8 @@ namespace TES3 {
 
 		NI::Node* getOrCreateActivatorsNode();
 		NI::Node* getOrCreateStaticsNode();
+		// Removes or resurrects the decayed corpses and the expired leveled creatures of the cell, and returns how many.
+		int scanClearRespawnCorpses();
 		NI::BSAnimationManager* createSceneRoot() const;
 		void nameSceneRoot(NI::BSAnimationManager* root) const;
 		static NI::Node* publishSceneRoot(NI::Node** field, NI::BSAnimationManager* root);
