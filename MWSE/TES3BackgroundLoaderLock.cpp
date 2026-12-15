@@ -1,8 +1,11 @@
 #include "TES3BackgroundLoaderLock.h"
 
+#include "TES3Cell.h"
 #include "TES3CriticalSection.h"
 #include "TES3DataHandler.h"
 #include "TES3Game.h"
+#include "TES3MobManager.h"
+#include "TES3WorldController.h"
 
 #include "LuaManager.h"
 #include "Log.h"
@@ -18,9 +21,11 @@ namespace TES3 {
 	BackgroundLoaderLock::Counts BackgroundLoaderLock::counts = {};
 	BackgroundLoaderLock::Counts BackgroundLoaderLock::written = {};
 	DWORD BackgroundLoaderLock::writtenTick = 0;
+	LARGE_INTEGER BackgroundLoaderLock::frequency = {};
 
 	static const char* const CHECK_NAMES[BackgroundLoaderLock::CHECK_COUNT] = {
-		"UpdateEffects section", "ResumeBackgroundThread section", "audio events section", "sounds section", "Lua state",
+		"UpdateEffects section", "ResumeBackgroundThread section", "audio events section", "sounds section",
+		"MobManager props section", "MobManager mobs section", "ProcessManager section", "ProjectileManager section", "Lua state",
 		"row load outside the frame",
 	};
 	static const char* const WAIT_NAMES[3] = { "saveGame", "expireCorpse", "startNewGame" };
@@ -49,6 +54,11 @@ namespace TES3 {
 				return false;
 			}
 		}
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			if (!callsTo(DESTROY_CALLS[i], DESTROY_TARGETS[i])) {
+				return false;
+			}
+		}
 		return true;
 	}
 
@@ -74,11 +84,22 @@ namespace TES3 {
 		for (const auto site : WAIT_CALLS) {
 			se::memory::genCallEnforced(site, WAIT_FOR_LOADER, reinterpret_cast<DWORD>(&waitForBackgroundThread));
 		}
+		const DWORD destroyWrappers[std::size(DESTROY_CALLS)] = {
+			reinterpret_cast<DWORD>(&unloadBufferedExteriorCell),
+			reinterpret_cast<DWORD>(&scanClearRespawnCorpses),
+			reinterpret_cast<DWORD>(&registerLoadedExteriorCell),
+			reinterpret_cast<DWORD>(&registerLoadedExteriorCell),
+		};
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			se::memory::genCallEnforced(DESTROY_CALLS[i], DESTROY_TARGETS[i], destroyWrappers[i]);
+		}
+		QueryPerformanceFrequency(&frequency);
 		installed = true;
 		writtenTick = GetTickCount();
 
 		mwse::log::getLog() << "background loader lock: on; the loader's calls 0x48ffa7 0x48ffbb, the frame 0x41722d, the frame sleep 0x41be7b,"
-			" the row loads 0x486951 0x48698e, the waits for the loader 0x4c446e 0x4ebd4a 0x5fb445." << std::endl;
+			" the row loads 0x486951 0x48698e, the waits for the loader 0x4c446e 0x4ebd4a 0x5fb445,"
+			" the loader's destroy calls 0x48feb5 0x48ff18 0x48fff5 0x490028." << std::endl;
 	}
 
 	bool BackgroundLoaderLock::isInstalled() {
@@ -116,6 +137,44 @@ namespace TES3 {
 		loaderHolds = true;
 	}
 
+	// The acquire of a destroy span: no park and no pause check (see the header). A wait of the game thread for the
+	// loader gives the lock up in its poll sleep, so this acquire ends.
+	void BackgroundLoaderLock::acquireLoaderPlain() {
+		if (mainWants != 0 && WaitForSingleObject(mainHasLock, LOADER_WAIT_TIMEOUT_MS) == WAIT_TIMEOUT) {
+			InterlockedIncrement(&counts.loaderWaitTimeouts);
+		}
+		AcquireSRWLockExclusive(&lock);
+		loaderHolds = true;
+	}
+
+	BackgroundLoaderLock::DestroySpan::DestroySpan(DWORD returnAddress) : site(-1), took(false), start(0) {
+		const auto callSite = returnAddress - 5;
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			if (DESTROY_CALLS[i] == callSite) {
+				site = int(i);
+			}
+		}
+
+		// A thread that already holds the lock (the frame, or a loader span) does not take it again.
+		if (mainDepth > 0 || loaderHolds) {
+			return;
+		}
+		acquireLoaderPlain();
+		took = true;
+		start = timestamp();
+	}
+
+	BackgroundLoaderLock::DestroySpan::~DestroySpan() {
+		if (!took) {
+			return;
+		}
+		if (site >= 0) {
+			InterlockedIncrement(&counts.destroySpans[site]);
+			raiseTo(counts.destroyLongestMicroseconds[site], microsecondsSince(start));
+		}
+		releaseLoader();
+	}
+
 	void BackgroundLoaderLock::releaseLoader() {
 		if (!loaderHolds) {
 			return;
@@ -132,6 +191,7 @@ namespace TES3 {
 			return;
 		}
 
+		const auto start = timestamp();
 		ResetEvent(mainHasLock);
 		InterlockedExchange(&mainWants, 1);
 
@@ -148,6 +208,35 @@ namespace TES3 {
 		}
 		InterlockedExchange(&mainWants, 0);
 		SetEvent(mainHasLock);
+		recordMainWait(microsecondsSince(start));
+	}
+
+	LONGLONG BackgroundLoaderLock::timestamp() {
+		LARGE_INTEGER counter;
+		QueryPerformanceCounter(&counter);
+		return counter.QuadPart;
+	}
+
+	// Saturates at the largest LONG.
+	LONG BackgroundLoaderLock::microsecondsSince(LONGLONG start) {
+		const auto elapsed = (timestamp() - start) * 1000000 / frequency.QuadPart;
+		return LONG(std::min<LONGLONG>(elapsed, LONG_MAX));
+	}
+
+	// Only one thread writes each longest value, so a read and an exchange are enough.
+	void BackgroundLoaderLock::raiseTo(LONG& longest, LONG value) {
+		if (value > *reinterpret_cast<volatile LONG*>(&longest)) {
+			InterlockedExchange(&longest, value);
+		}
+	}
+
+	void BackgroundLoaderLock::recordMainWait(LONG microseconds) {
+		InterlockedIncrement(&counts.mainWaits);
+		if (microseconds > LONG_WAIT_MICROSECONDS) {
+			InterlockedIncrement(&counts.mainLongWaits);
+		}
+		InterlockedExchangeAdd(&counts.mainWaitMicroseconds, std::min<LONG>(microseconds, LONG_MAX - counts.mainWaitMicroseconds));
+		raiseTo(counts.mainLongestWaitMicroseconds, microseconds);
 	}
 
 	void BackgroundLoaderLock::releaseMain() {
@@ -174,6 +263,23 @@ namespace TES3 {
 			}
 			if (dataHandler->nonDynamicData != nullptr && owned(&dataHandler->nonDynamicData->criticalSectionSounds)) {
 				fail(RECORDS_SOUNDS);
+			}
+		}
+		// The sections that the loader's destroy calls reach, and the reference span too.
+		const auto worldController = WorldController::get();
+		const auto mobManager = worldController ? worldController->mobManager : nullptr;
+		if (mobManager != nullptr) {
+			if (owned(&mobManager->criticalSection_Props)) {
+				fail(MOB_PROPS);
+			}
+			if (owned(&mobManager->criticalSection_Mobs)) {
+				fail(MOB_MOBS);
+			}
+			if (mobManager->processManager != nullptr && owned(&mobManager->processManager->criticalSection)) {
+				fail(PROCESS_MANAGER);
+			}
+			if (mobManager->projectileManager != nullptr && owned(&mobManager->projectileManager->criticalSection)) {
+				fail(PROJECTILE_MANAGER);
 			}
 		}
 		if (mwse::lua::LuaManager::currentThreadHoldsState()) {
@@ -214,14 +320,30 @@ namespace TES3 {
 		for (auto i = 0u; i < CHECK_COUNT; ++i) {
 			now.checkFailures[i] = read(counts.checkFailures[i]);
 		}
+		now.mainWaits = read(counts.mainWaits);
+		now.mainLongWaits = read(counts.mainLongWaits);
+		now.mainWaitMicroseconds = read(counts.mainWaitMicroseconds);
+		now.mainLongestWaitMicroseconds = read(counts.mainLongestWaitMicroseconds);
+		for (auto i = 0u; i < std::size(now.destroySpans); ++i) {
+			now.destroySpans[i] = read(counts.destroySpans[i]);
+			now.destroyLongestMicroseconds[i] = read(counts.destroyLongestMicroseconds[i]);
+		}
 		return now;
 	}
 
-	// The frame yields and the row loads come with every frame or cell crossing. They are written in the line, but a
-	// change of them alone writes no line.
-	bool BackgroundLoaderLock::rareCountsDiffer(const Counts& now, const Counts& before) {
+	// The frame yields come with every frame: a change of them alone writes no line. Every other count is pending when
+	// it changed, so that the line has the last values within one interval after the last change.
+	bool BackgroundLoaderLock::countsDiffer(const Counts& now, const Counts& before) {
 		if (now.drainYields != before.drainYields || now.pausesMet != before.pausesMet || now.loaderWaitTimeouts != before.loaderWaitTimeouts) {
 			return true;
+		}
+		if (now.rowLoads != before.rowLoads || now.mainWaits != before.mainWaits) {
+			return true;
+		}
+		for (auto i = 0u; i < std::size(now.destroySpans); ++i) {
+			if (now.destroySpans[i] != before.destroySpans[i]) {
+				return true;
+			}
 		}
 		for (auto i = 0u; i < std::size(now.waits); ++i) {
 			if (now.waits[i] != before.waits[i]) {
@@ -249,11 +371,11 @@ namespace TES3 {
 		return false;
 	}
 
-	// One line when a rare count changed: at most one each EVENT_LINE_INTERVAL_MS, and a change inside that interval
-	// is written at the first frame after it. A first fault is written at once.
+	// One line when a count changed: at most one each EVENT_LINE_INTERVAL_MS, and a change inside that interval is
+	// written at the first frame after it. A first fault is written at once.
 	void BackgroundLoaderLock::reportEvents() {
 		const auto now = snapshot();
-		if (!rareCountsDiffer(now, written)) {
+		if (!countsDiffer(now, written)) {
 			return;
 		}
 
@@ -276,7 +398,13 @@ namespace TES3 {
 		log << "; pauses met by the loader " << line.pausesMet << "; loader wait timeouts " << line.loaderWaitTimeouts
 			<< "; frame yields " << line.frameYields << "; row loads " << line.rowLoads << "; check failures:";
 		for (auto i = 0u; i < CHECK_COUNT; ++i) {
-			log << " " << CHECK_NAMES[i] << " " << line.checkFailures[i] << (i + 1 < CHECK_COUNT ? "," : ".");
+			log << " " << CHECK_NAMES[i] << " " << line.checkFailures[i] << (i + 1 < CHECK_COUNT ? "," : ";");
+		}
+		log << " game thread waits " << line.mainWaits << " (over " << LONG_WAIT_MICROSECONDS << " us " << line.mainLongWaits
+			<< "), total " << line.mainWaitMicroseconds << " us, longest " << line.mainLongestWaitMicroseconds << " us; destroy spans:";
+		for (auto i = 0u; i < std::size(DESTROY_CALLS); ++i) {
+			log << " 0x" << std::hex << DESTROY_CALLS[i] << std::dec << " " << line.destroySpans[i] << " (longest "
+				<< line.destroyLongestMicroseconds[i] << " us)" << (i + 1 < std::size(DESTROY_CALLS) ? "," : ".");
 		}
 		log << std::endl;
 	}
@@ -335,5 +463,20 @@ namespace TES3 {
 			}
 		}
 		dataHandler->waitForBackgroundThread();
+	}
+
+	bool __fastcall BackgroundLoaderLock::unloadBufferedExteriorCell(DataHandler* dataHandler, DWORD, bool onlyWhenFull) {
+		const DestroySpan span(reinterpret_cast<DWORD>(_ReturnAddress()));
+		return dataHandler->unloadBufferedExteriorCell(onlyWhenFull);
+	}
+
+	int __fastcall BackgroundLoaderLock::scanClearRespawnCorpses(Cell* cell) {
+		const DestroySpan span(reinterpret_cast<DWORD>(_ReturnAddress()));
+		return cell->scanClearRespawnCorpses();
+	}
+
+	void __fastcall BackgroundLoaderLock::registerLoadedExteriorCell(DataHandler* dataHandler, DWORD, Cell* cell) {
+		const DestroySpan span(reinterpret_cast<DWORD>(_ReturnAddress()));
+		dataHandler->registerLoadedExteriorCell(cell);
 	}
 }

@@ -1395,6 +1395,16 @@ namespace TES3 {
 		TES3_DataHandler_waitForBackgroundThread(this);
 	}
 
+	const auto TES3_DataHandler_unloadBufferedExteriorCell = reinterpret_cast<bool(__thiscall*)(DataHandler*, bool)>(0x48FA00);
+	bool DataHandler::unloadBufferedExteriorCell(bool onlyWhenFull) {
+		return TES3_DataHandler_unloadBufferedExteriorCell(this, onlyWhenFull);
+	}
+
+	const auto TES3_DataHandler_registerLoadedExteriorCell = reinterpret_cast<void(__thiscall*)(DataHandler*, Cell*)>(0x489EC0);
+	void DataHandler::registerLoadedExteriorCell(Cell* cell) {
+		TES3_DataHandler_registerLoadedExteriorCell(this, cell);
+	}
+
 	const auto TES3_DataHandler_updateLightingForExteriorCells = reinterpret_cast<void(__thiscall*)(TES3::DataHandler*)>(0x485C50);
 	void DataHandler::updateLightingForExteriorCells() {
 		TES3_DataHandler_updateLightingForExteriorCells(this);
