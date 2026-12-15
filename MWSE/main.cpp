@@ -2,6 +2,7 @@
 #include "Log.h"
 #include "MgeTes3Machine.h"
 #include "MGEApi.h"
+#include "MWSEInterface.h"
 
 #include "TES3Util.h"
 #include "CodePatchUtil.h"
@@ -17,6 +18,13 @@
 #include "TES3Game.h"
 
 TES3MACHINE* mge_virtual_machine = nullptr;
+
+extern "C" {
+	__declspec(dllexport) bool MGEInterface(mge::MGEAPI*);
+	__declspec(dllexport) TES3MACHINE* MWSEGetVM();
+	__declspec(dllexport) bool MWSEAddInstruction(OPCODE op, INSTRUCTION* ins);
+	__declspec(dllexport) mwse::MWSEAPI* MWSEGetInterface(int version);
+}
 
 const auto TES3_Game_ctor = reinterpret_cast<TES3::Game * (__thiscall*)(TES3::Game*)>(0x417280);
 TES3::Game* __fastcall OnGameStructCreated(TES3::Game* game) {
@@ -194,14 +202,6 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpReserved) {
 	return TRUE; // Successful DLL_PROCESS_ATTACH.
 }
 
-// MGE XE exports
-extern "C"
-{
-	__declspec(dllexport) bool MGEInterface(mge::MGEAPI*);
-	__declspec(dllexport) TES3MACHINE* MWSEGetVM();
-	__declspec(dllexport) bool MWSEAddInstruction(OPCODE op, INSTRUCTION* ins);
-}
-
 // The native ABI (MWSENativeApi.h).
 extern "C" __declspec(dllexport) const MwseNativeApiV1* __cdecl MWSE_GetNativeApi(uint32_t version) {
 	return mwse::native::Registry::getTable(version);
@@ -216,6 +216,10 @@ bool MGEInterface(mge::MGEAPI* api) {
 		return true;
 	}
 	return false;
+}
+
+mwse::MWSEAPI* MWSEGetInterface(int version) {
+	return mwse::getInterface(version);
 }
 
 TES3MACHINE* MWSEGetVM()
