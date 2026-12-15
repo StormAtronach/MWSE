@@ -25,11 +25,20 @@ namespace TES3 {
 		static constexpr DWORD UPDATE_EFFECTS_SECTION = 0x7DE798;
 		static constexpr DWORD LOADER_WAIT_TIMEOUT_MS = 1000;
 		static constexpr DWORD EVENT_LINE_INTERVAL_MS = 10000;
+		// The loader's calls that destroy scene nodes, outside its reference span: the unload of a buffered cell, the
+		// corpse scan, and the registration of a loaded cell (two calls, one on each branch).
+		static constexpr DWORD DESTROY_CALLS[4] = { 0x48FEB5, 0x48FF18, 0x48FFF5, 0x490028 };
+		// A wait of the game thread longer than one frame at 60 Hz.
+		static constexpr LONG LONG_WAIT_MICROSECONDS = 16700;
 
 		// The order checks at each acquire of the game thread, and the check that the row load runs inside the frame.
-		enum Check { UPDATE_EFFECTS, RESUME_BACKGROUND, AUDIO_LISTS, RECORDS_SOUNDS, LUA_STATE, ROW_LOAD_OUTSIDE_FRAME, CHECK_COUNT };
+		enum Check {
+			UPDATE_EFFECTS, RESUME_BACKGROUND, AUDIO_LISTS, RECORDS_SOUNDS, MOB_PROPS, MOB_MOBS, PROCESS_MANAGER, PROJECTILE_MANAGER,
+			LUA_STATE, ROW_LOAD_OUTSIDE_FRAME, CHECK_COUNT
+		};
 
-		// The counters of the event line. Each is written with an interlocked increment.
+		// The counters of the event line. Each is written with an interlocked operation. The game thread alone writes
+		// the main wait counters, and the loader alone writes the destroy span counters.
 		struct Counts {
 			LONG frameYields;
 			LONG drainYields;
@@ -38,6 +47,15 @@ namespace TES3 {
 			LONG rowLoads;
 			LONG loaderWaitTimeouts;
 			LONG checkFailures[CHECK_COUNT];
+			// The acquires of the game thread that did not get the lock at once, those longer than
+			// LONG_WAIT_MICROSECONDS, and their total and longest wait.
+			LONG mainWaits;
+			LONG mainLongWaits;
+			LONG mainWaitMicroseconds;
+			LONG mainLongestWaitMicroseconds;
+			// For each of DESTROY_CALLS: the spans that the loader held the lock for, and the longest of them.
+			LONG destroySpans[4];
+			LONG destroyLongestMicroseconds[4];
 		};
 
 		// Checks every site, then changes them all, and writes one log line. When a site does not hold the game's bytes,
@@ -65,10 +83,14 @@ namespace TES3 {
 		static void releaseMain();
 		static void checkOrder();
 		static void fail(Check check);
+		static LONGLONG timestamp();
+		static LONG microsecondsSince(LONGLONG start);
+		static void raiseTo(LONG& longest, LONG value);
+		static void recordMainWait(LONG microseconds);
 		static Counts snapshot();
-		static bool rareCountsDiffer(const Counts& now, const Counts& before);
+		static bool countsDiffer(const Counts& now, const Counts& before);
 		static bool firstFault(const Counts& now, const Counts& before);
-		// The game thread, after each frame: writes the event line when a rare counter changed.
+		// The game thread, after each frame: writes the event line when a counter other than the frame yields changed.
 		static void reportEvents();
 		static void writeEventLine(const Counts& line);
 
@@ -81,5 +103,6 @@ namespace TES3 {
 		static Counts counts;
 		static Counts written;
 		static DWORD writtenTick;
+		static LARGE_INTEGER frequency;
 	};
 }
