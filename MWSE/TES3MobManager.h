@@ -112,6 +112,7 @@ namespace TES3 {
 		bool hasMobileCollision(const MobileObject* mobile);
 		void enableMobileCollision(MobileObject* mobile);
 		void disableMobileCollision(MobileObject* mobile);
+		void removeMovingProp(Reference* reference);
 		void resetConstantVelocities();
 		void clampAllActors();
 

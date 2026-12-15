@@ -307,6 +307,34 @@ namespace TES3 {
 		}
 	}
 
+	void MobManager::removeMovingProp(Reference* reference) {
+		if (reference == nullptr) {
+			return;
+		}
+
+		// Take the two locks one at a time, never one inside the other.
+		bool wasMoving = false;
+		{
+			CriticalSection::Lock lock(criticalSection_Props, "MWSE:MobManager::removeMovingProp");
+			const auto position = std::find(listMovingProps.begin(), listMovingProps.end(), reference);
+			if (position != listMovingProps.end()) {
+				listMovingProps.erase(position);
+				wasMoving = true;
+			}
+		}
+
+		if (!wasMoving) {
+			return;
+		}
+
+		// The same node that the engine's add gave to the collision group.
+		NI::AVObject* collisionNode = reference->sceneCollisionRoot ? reference->sceneCollisionRoot.get() : reference->sceneNode.get();
+		if (collisionNode && mobCollisionGroup) {
+			CriticalSection::Lock lock(criticalSection_Mobs, "MWSE:MobManager::removeMovingProp");
+			mobCollisionGroup->removeCollider(collisionNode);
+		}
+	}
+
 	const auto TES3_MobManager_resetConstantVelocities = reinterpret_cast<void(__thiscall*)(MobManager*)>(0x563990);
 	void MobManager::resetConstantVelocities() {
 		TES3_MobManager_resetConstantVelocities(this);
