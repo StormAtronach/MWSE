@@ -3,11 +3,13 @@
 #include "MGEIdleApi.h"
 
 #include "TES3Game.h"
+#include "TES3WeatherController.h"
 
 #include "NICamera.h"
 #include "NIPoint4.h"
 #include "NIRenderedTexture.h"
 
+#include "Log.h"
 #include "LuaUtil.h"
 
 #include "InstructionStore.h"
@@ -472,11 +474,14 @@ namespace mge::lua {
 	}
 
 	sol::table WeatherConfig::getWind(int weatherID, sol::this_state ts) {
-		if (weatherID < 0) {
+		if (weatherID < 0 || weatherID >= TES3::MAX_WEATHER_COUNT) {
 			throw std::invalid_argument("valid weather parameter required.");
 		}
 
-		float speed = api->getDistantLandRenderConfig()->Wind[weatherID];
+		// MGE XE has a wind value for the vanilla weathers only. Other weathers get the wind of clear.
+		const auto& winds = api->getDistantLandRenderConfig()->Wind;
+		const auto windIndex = weatherID < int(std::size(winds)) ? weatherID : int(TES3::WeatherType::Clear);
+		float speed = winds[windIndex];
 		sol::state_view state = ts;
 		return state.create_table_with("weather", weatherID, "speed", speed);
 	}
@@ -485,14 +490,24 @@ namespace mge::lua {
 		auto weatherID = mwse::lua::getOptionalParam<int>(params, "weather", -1);
 		auto speed = mwse::lua::getOptionalParam<float>(params, "speed", -1.0f);
 
-		if (weatherID < 0) {
+		if (weatherID < 0 || weatherID >= TES3::MAX_WEATHER_COUNT) {
 			throw std::invalid_argument("valid weather parameter required.");
 		}
 		if (speed < 0) {
 			throw std::invalid_argument("speed parameter required.");
 		}
 
-		api->getDistantLandRenderConfig()->Wind[weatherID] = speed;
+		auto& winds = api->getDistantLandRenderConfig()->Wind;
+		if (weatherID >= int(std::size(winds))) {
+			static bool logged = false;
+			if (!logged) {
+				logged = true;
+				mwse::log::getLog() << "mge.weather.setWind: weather " << weatherID << ": MGE XE has no wind value for this weather, and the value is not used. Weathers 10 to 254 use the wind of clear." << std::endl;
+			}
+			return;
+		}
+
+		winds[weatherID] = speed;
 	}
 
 	//

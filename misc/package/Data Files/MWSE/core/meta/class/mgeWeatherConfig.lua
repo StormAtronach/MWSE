@@ -26,6 +26,8 @@ function mgeWeatherConfig.getScattering() end
 function mgeWeatherConfig.getSkylightScattering() end
 
 --- Gets the wind speed for a weather from MGE. This is returned in a table with the `speed` key, as well as the `weather` redefined. The result table can be modified, then sent back to `setWind`.
+--- 
+--- MGE has a wind speed for the 10 vanilla weathers only. For a custom weather (ids 10 to 254), this function gives the wind speed of clear.
 --- @param weather tes3.weather Maps to values in [`tes3.weather`](https://mwse.github.io/MWSE/references/weather-types/) table.
 --- @return mgeWindTable result A package containing the speed property.
 function mgeWeatherConfig.getWind(weather) end
@@ -89,6 +91,8 @@ function mgeWeatherConfig.setSkylightScattering(params) end
 --- @field mix? number *Default*: `0.44`. No description yet available.
 
 --- Sets the wind speed for a weather in MGE. The result table of `getWind` can be modified then passed to this function.
+--- 
+--- MGE has a wind speed for the 10 vanilla weathers only. For a custom weather (ids 10 to 254), this function changes nothing and writes one line to MWSE.log in each session.
 --- @param params mgeWindTable|mgeWeatherConfig.setWind.params This table accepts the following values:
 --- 
 --- `weather`: tes3.weather — Maps to values in [`tes3.weather`](https://mwse.github.io/MWSE/references/weather-types/) table.
