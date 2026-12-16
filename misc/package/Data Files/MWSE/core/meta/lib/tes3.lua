@@ -378,7 +378,7 @@ function tes3.addTopic(params) end
 --- 
 --- `cloudTexture?`: string — *Optional*. Path to the cloud texture used by the weather.
 --- 
---- `ambientLoopSoundId?`: string — *Optional*. The sound ID for the ambient looping sound.
+--- `ambientLoopSoundId?`: string — *Optional*. The sound ID for the ambient looping sound. A weather without a simulate function plays it by itself. A weather with a simulate function plays it only when that function calls `e.weather:updateAmbientSound()`.
 --- 
 --- `overrideId?`: tes3.weather|integer — *Optional*. An override weather id used by the weather system. If provided, dialogue and script checks against the provided ID will return true for this weather as well. This can be used for backwards compatibility with vanilla weathers.
 --- 
@@ -402,7 +402,7 @@ function tes3.addTopic(params) end
 --- 
 --- `supportsBlizzard?`: boolean — *Default*: `false`. If true, this weather can support blizzard effects.
 --- 
---- `simulate?`: fun(e: tes3weatherSimulateEventData) — *Optional*. A function called every frame while the weather is active.
+--- `simulate?`: fun(e: tes3weatherSimulateEventData) — *Optional*. A function called every frame while the weather is active. Without this function, the weather calls `updateCloudWind` and `updateAmbientSound` every frame. A simulate function must call `e.weather:updateCloudWind()` for the weather to have wind, and `e.weather:updateAmbientSound()` to play its ambient loop sound.
 --- 
 --- `transition?`: fun(e: tes3weatherTransitionEventData) — *Optional*. A function called when the weather transitions in. The ambient loop is automatically given a new 
 --- 
@@ -439,7 +439,7 @@ function tes3.addWeather(params) end
 --- @field sunSunsetColor tes3vector3|table Sun color during sunset.
 --- @field windSpeed? number *Default*: `0.1`. The speed of the wind.
 --- @field cloudTexture? string *Optional*. Path to the cloud texture used by the weather.
---- @field ambientLoopSoundId? string *Optional*. The sound ID for the ambient looping sound.
+--- @field ambientLoopSoundId? string *Optional*. The sound ID for the ambient looping sound. A weather without a simulate function plays it by itself. A weather with a simulate function plays it only when that function calls `e.weather:updateAmbientSound()`.
 --- @field overrideId? tes3.weather|integer *Optional*. An override weather id used by the weather system. If provided, dialogue and script checks against the provided ID will return true for this weather as well. This can be used for backwards compatibility with vanilla weathers.
 --- @field rainThreshold? number *Optional*. The transition threshold to be considered raining.
 --- @field stormThreshold? number *Optional*. The transition threshold to be considered storming.
@@ -451,7 +451,7 @@ function tes3.addWeather(params) end
 --- @field supportsAshCloud? boolean *Default*: `false`. If true, this weather can support ash clouds.
 --- @field supportsBlightCloud? boolean *Default*: `false`. If true, this weather can support blight clouds.
 --- @field supportsBlizzard? boolean *Default*: `false`. If true, this weather can support blizzard effects.
---- @field simulate? fun(e: tes3weatherSimulateEventData) *Optional*. A function called every frame while the weather is active.
+--- @field simulate? fun(e: tes3weatherSimulateEventData) *Optional*. A function called every frame while the weather is active. Without this function, the weather calls `updateCloudWind` and `updateAmbientSound` every frame. A simulate function must call `e.weather:updateCloudWind()` for the weather to have wind, and `e.weather:updateAmbientSound()` to play its ambient loop sound.
 --- @field transition? fun(e: tes3weatherTransitionEventData) *Optional*. A function called when the weather transitions in. The ambient loop is automatically given a new 
 --- @field unload? fun(e: tes3weatherUnloadEventData) *Optional*. A function called when the weather is unloaded. The soundAmbientLoop is handled automatically.
 

@@ -245,11 +245,11 @@ The custom name for the weather.
 ### `onSimulate`
 <div class="search_terms" style="display: none">onsimulate</div>
 
-The callback used every frame while the weather is active.
+The callback used every frame while the weather is active. Without a callback, the weather calls `updateCloudWind` and `updateAmbientSound` every frame. A callback must call `e.weather:updateCloudWind()` for the weather to have wind, and `e.weather:updateAmbientSound()` to play its ambient loop sound.
 
 **Returns**:
 
-* `result` (fun(weather: [tes3weatherCustom](../types/tes3weatherCustom.md), transitionScalar: number, deltaTime: number))
+* `result` (fun(e: [tes3weatherSimulateEventData](../types/tes3weatherSimulateEventData.md)))
 
 ***
 
@@ -627,7 +627,7 @@ myObject:playSound(sound)
 ### `updateAmbientSound`
 <div class="search_terms" style="display: none">updateambientsound, ambientsound</div>
 
-Updates the default-supported ambient sound.
+Updates the default-supported ambient sound: it starts, stops and sets the volume of the weather's ambient loop sound by the weather's relevance. The vanilla weathers call this method every frame. A custom weather without a simulate function also calls it every frame. A custom weather with its own simulate function plays its ambient loop sound only when that function calls this method.
 
 ```lua
 myObject:updateAmbientSound()
@@ -641,7 +641,7 @@ myObject:updateAmbientSound()
 ### `updateCloudWind`
 <div class="search_terms" style="display: none">updatecloudwind, cloudwind</div>
 
-Updates the cloud rotation based on current wind speed and `windJitterScalar`.
+Sets the wind of this weather from `windSpeed` and `windJitterScalar`, and resets the rotation of its clouds. The wind goes into the weather controller's `windVelocityCurrWeather` when this weather is the current weather, and into `windVelocityNextWeather` otherwise. The vanilla weathers call this method every frame. A custom weather without a simulate function also calls it every frame. A custom weather with its own simulate function has wind only when that function calls this method.
 
 ```lua
 myObject:updateCloudWind()
