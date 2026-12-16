@@ -2620,10 +2620,6 @@ namespace mwse::patch {
 		genCallEnforced(0x4BCB7E, 0x55D950, *reinterpret_cast<DWORD*>(&killCounter_save));
 #endif
 
-		// Patch: Release the weathers' loop sounds when the weather controller is destroyed without a player.
-		auto WeatherController_dtor = &TES3::WeatherController::dtor;
-		genCallEnforced(0x40E0CB, 0x43B1C0, *reinterpret_cast<DWORD*>(&WeatherController_dtor));
-
 		// Patch: Post-simulate event just before tickClock.
 		// Patch: Don't truncate hour when advancing time past midnight.
 		// Also don't nudge time forward by small extra increments when resting.
@@ -3504,6 +3500,9 @@ namespace mwse::patch {
 		auto InputController_readButtonPressed = &TES3::InputController::readButtonPressed;
 		genCallEnforced(0x58E8C6, 0x406950, *reinterpret_cast<DWORD*>(&InputController_readButtonPressed));
 		genCallEnforced(0x5BCA1D, 0x406950, *reinterpret_cast<DWORD*>(&InputController_readButtonPressed));
+
+		// Patch: Extend weather system.
+		TES3::WeatherController::installPatches();
 
 		// Patch: Ensure exclusive sound buffer for water audio.
 		genCallEnforced(0x48A861, 0x5107E0, reinterpret_cast<DWORD>(PatchWaterSoundSet3DParams));
