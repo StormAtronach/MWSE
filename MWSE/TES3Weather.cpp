@@ -78,6 +78,10 @@ namespace TES3 {
 
 	}
 
+	void Weather::destroy() {
+		vTable->deleting(this, true);
+	}
+
 	void Weather::simulate(float transitionScalar, float deltaTime) {
 		vTable->simulate(this, transitionScalar, deltaTime);
 	}

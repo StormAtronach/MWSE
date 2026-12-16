@@ -74,7 +74,7 @@ namespace TES3 {
 				continue;
 			}
 
-			delete weather;
+			weather->destroy();
 			weather = nullptr;
 		}
 #endif

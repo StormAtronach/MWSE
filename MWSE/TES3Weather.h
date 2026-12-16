@@ -64,6 +64,7 @@ namespace TES3 {
 		Weather(WeatherController* wc);
 		~Weather();
 
+		void destroy();
 		void simulate(float transitionScalar, float deltaTime);
 		void unload();
 		void transition();
