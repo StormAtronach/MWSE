@@ -157,7 +157,7 @@ return {
 				name = "ambientLoopSoundId",
 				type = "string",
 				optional = true,
-				description = "The sound ID for the ambient looping sound."
+				description = "The sound ID for the ambient looping sound. A weather without a simulate function plays it by itself. A weather with a simulate function plays it only when that function calls `e.weather:updateAmbientSound()`."
 			},
 			{
 				name = "overrideId",
@@ -233,7 +233,7 @@ return {
 				name = "simulate",
 				type = "fun(e: tes3weatherSimulateEventData)",
 				optional = true,
-				description = "A function called every frame while the weather is active."
+				description = "A function called every frame while the weather is active. Without this function, the weather calls `updateCloudWind` and `updateAmbientSound` every frame. A simulate function must call `e.weather:updateCloudWind()` for the weather to have wind, and `e.weather:updateAmbientSound()` to play its ambient loop sound."
 			},
 			{
 				name = "transition",

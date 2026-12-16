@@ -7,7 +7,7 @@
 --- @class tes3weatherCustom : tes3weather
 --- @field data table A generic table to store any additional custom data.
 --- @field name string The custom name for the weather.
---- @field onSimulate fun(weather: tes3weatherCustom, transitionScalar: number, deltaTime: number) The callback used every frame while the weather is active.
+--- @field onSimulate fun(e: tes3weatherSimulateEventData) The callback used every frame while the weather is active. Without a callback, the weather calls `updateCloudWind` and `updateAmbientSound` every frame. A callback must call `e.weather:updateCloudWind()` for the weather to have wind, and `e.weather:updateAmbientSound()` to play its ambient loop sound.
 --- @field onTransition fun(weather: tes3weatherCustom) The callback used while the weather is transitioning.
 --- @field onUnload fun(weather: tes3weatherCustom) The callback used while the weather is unloading.
 --- @field overrideId tes3.weather|number|nil An override weather id used by the weather system. If provided, dialogue and script checks against the provided ID will return true for this weather as well. This can be used for backwards compatibility with vanilla weathers.
