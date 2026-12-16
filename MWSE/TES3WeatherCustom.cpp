@@ -41,18 +41,22 @@ namespace TES3 {
 	}
 
 	void WeatherCustom::vtbl_simulate(float transitionScalar, float deltaTime) {
+		// Without a simulate function of its own, the weather has the wind of the vanilla weathers.
+		if (!simulateFunction.valid()) {
+			updateCloudWind();
+			return;
+		}
+
 		const auto stateHandle = mwse::lua::LuaManager::getInstance().getThreadSafeStateHandle();
-		if (simulateFunction.valid()) {
-			auto& state = stateHandle.getState();
-			auto e = state.create_table();
-			e["weather"] = this;
-			e["deltaTime"] = deltaTime;
-			sol::protected_function_result result = simulateFunction(e);
-			if (!result.valid()) {
-				sol::error error = result;
-				mwse::log::getLog() << "Lua error encountered in custom weather simulate function:" << std::endl << error.what() << std::endl;
-				mwse::lua::reportErrorInGame("custom weather simulate", error);
-			}
+		auto& state = stateHandle.getState();
+		auto e = state.create_table();
+		e["weather"] = this;
+		e["deltaTime"] = deltaTime;
+		sol::protected_function_result result = simulateFunction(e);
+		if (!result.valid()) {
+			sol::error error = result;
+			mwse::log::getLog() << "Lua error encountered in custom weather simulate function:" << std::endl << error.what() << std::endl;
+			mwse::lua::reportErrorInGame("custom weather simulate", error);
 		}
 	}
 
