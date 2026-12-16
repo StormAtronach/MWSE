@@ -41,9 +41,10 @@ namespace TES3 {
 	}
 
 	void WeatherCustom::vtbl_simulate(float transitionScalar, float deltaTime) {
-		// Without a simulate function of its own, the weather has the wind of the vanilla weathers.
+		// Without a simulate function of its own, the weather has the wind and the ambient loop sound of the vanilla weathers.
 		if (!simulateFunction.valid()) {
 			updateCloudWind();
+			updateAmbientSound(transitionScalar);
 			return;
 		}
 
