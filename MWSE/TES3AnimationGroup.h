@@ -185,17 +185,13 @@ namespace TES3 {
 			std::string toString() const;
 		};
 		struct SoundGenKey {
-			// The bit of the sound word that marks a lua event. A Sound and a LuaEvent are aligned, so the bit is
-			// clear in each real address.
 			static constexpr uintptr_t luaEventMark = 1;
 
 			int startFrame; // 0x0
 			float startTime; // 0x4
 			unsigned char volume; // 0x8
 			float pitch; // 0xC
-			// A Sound, or a LuaEvent with luaEventMark set. The mark is in the word, so no test reads through it:
-			// the Sound can be deleted before the key. Use the accessors; the raw word only for a nullptr test.
-			Sound* sound; // 0x10
+			Sound* sound; // 0x10. Tagged with luaEventMark when holding a LuaEvent pointer.
 
 			SoundGenKey() = delete;
 			~SoundGenKey() = delete;
@@ -207,9 +203,17 @@ namespace TES3 {
 			void setSound(Sound* sound);
 			LuaEvent* getLuaEvent() const;
 			void setLuaEvent(LuaEvent* event);
-
-			// The sound's id, the lua event's text, or "(null)", for the log.
 			std::string toString() const;
+		};
+
+		struct ActionIndex {
+			enum {
+				Looping_Start = 0,
+				Looping_End = 1,
+				CreatureAttack_End = 2,
+				Looping_LoopStart = 2,
+				Looping_LoopEnd = 3,
+			};
 		};
 
 		AnimGroupID groupId; // 0x10
@@ -248,7 +252,6 @@ namespace TES3 {
 	};
 	static_assert(sizeof(AnimationGroup) == 0x2C, "TES3::AnimationGroup failed size validation");
 	static_assert(sizeof(AnimationGroup::SoundGenKey) == 0x14, "TES3::AnimationGroup::SoundGenKey failed size validation");
-	static_assert(alignof(AnimationGroup::LuaEvent) > AnimationGroup::SoundGenKey::luaEventMark, "TES3::AnimationGroup::LuaEvent leaves no free bit for the mark");
 
 	struct KeyframeDefinitionVanilla {
 		const char* filename; // 0x0
@@ -272,6 +275,9 @@ namespace TES3 {
 		KeyframeDefinition* ctor(const char* nifPath, const char* name);
 		void dtor();
 		void destroyNamedGroups();
+
+		bool hasLowerSequence() const { return sequences[0] != nullptr; }
+		void destroyUncached();
 
 		static std::string toCanonicalName(std::string_view name);
 		static int __cdecl parseSeqTextKeysToAnimGroups(NI::Sequence* sequence, const char* meshPath, KeyframeDefinition* kfData);

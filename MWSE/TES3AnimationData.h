@@ -9,6 +9,17 @@
 
 namespace TES3 {
 	struct AnimationDataVanilla {
+		struct TimingView {
+			using value_type = float;
+			using iterator = float*;
+
+			AnimationDataVanilla* animationData;
+
+			iterator begin() const;
+			iterator end() const;
+			size_t size() const;
+		};
+
 		struct SequenceGroup {
 			NI::Sequence* lower;
 			NI::Sequence* upper;
@@ -38,7 +49,7 @@ namespace TES3 {
 		int loopCounts[3]; // 0x48
 		unsigned int flags; // 0x54
 		float timings[3]; // 0x58
-		float deltaTime; // 0x5C
+		float deltaTime; // 0x64
 		AnimationGroup* animationGroups[150]; // 0x68
 		NI::KeyframeManager* manager; // 0x2C0
 		SequenceGroup keyframeSources[3]; // 0x2C4
@@ -71,11 +82,8 @@ namespace TES3 {
 
 		AnimationDataVanilla* ctor();
 
-		// Fires the playGroup event and applies its overrides. Returns false if the event blocked the play.
-		bool triggerPlayGroupEvent(AnimGroupID& animationGroup, int bodySection, int& startFlag, int& loopCount);
 		void playAnimationGroupForSection(AnimGroupID animationGroup, int bodySection, int startFlag = 0, int loopCount = -1);
 		void setHeadNode(NI::Node* head);
-		bool setSourceKeyframes(KeyframeDefinition* kfData, int sourceIndex, bool isBiped);
 		void updateMovementDelta(float timing, NI::Point3* inout_startingPosition, bool dontUpdatePositionDelta);
 		void headTracking(Reference* actorRefr, Reference* targetRefr);
 
@@ -85,9 +93,12 @@ namespace TES3 {
 
 		Reference* getReference() const;
 
+		bool triggerPlayAnimationGroupEvent(AnimGroupID& animationGroup, int bodySection, int& startFlag, int& loopCount);
+		void playAnimationGroupForSectionVanilla(AnimGroupID animationGroup, int bodySection, int startFlag, int loopCount);
 		void playAnimationGroup(AnimGroupID animationGroup, int startFlag = 0, int loopCount = -1);
 		void cancelAnimationLoop(bool jumpToLoopEnd);
 		void setTiming(AnimGroupID groupId, int bodySection, float t);
+		void setCurrentTiming(int bodySection, float t);
 
 		float getCastSpeed() const;
 		void setCastSpeed(float speed);
@@ -95,9 +106,8 @@ namespace TES3 {
 		std::reference_wrapper<decltype(currentAnimGroups)> getCurrentAnimGroups();
 		std::reference_wrapper<decltype(currentActionIndices)> getCurrentActionIndices();
 		std::reference_wrapper<decltype(loopCounts)> getLoopCounts();
-		std::reference_wrapper<decltype(timings)> getTimings();
+		TimingView getTimings();
 		std::reference_wrapper<decltype(animationGroups)> getAnimationGroups();
-		std::reference_wrapper<decltype(keyframeSources)> getKeyframeSources();
 		std::reference_wrapper<decltype(currentAnimGroupSources)> getCurrentAnimGroupSources();
 		std::reference_wrapper<decltype(animGroupSourceIndices)> getAnimGroupSourceIndices();
 		std::reference_wrapper<decltype(approxRootTravelSpeeds)> getApproxRootTravelSpeeds();
@@ -124,6 +134,7 @@ namespace TES3 {
 		std::vector<KeyframeDefinition*> customAnimDefinitions;
 		std::unordered_map<std::string_view, TargetAnimGroup> namedGroups;
 		std::vector<TemporarySwitchedGroup> temporarySwitchedGroups;
+		bool ownsOverrideAnimDefinition;
 
 		AnimationData() = delete;
 		~AnimationData() = delete;
@@ -138,9 +149,10 @@ namespace TES3 {
 		void mergeAnimGroups(AnimationGroup* animGroup, int sourceIndex);
 		void playAnimationGroup(AnimGroupID animationGroup, int startFlag = 0, int loopCount = -1);
 		void playAnimationGroupForSection(AnimGroupID groupId, int bodySection, int startFlag = 0, int loopCount = -1);
-		// Returns false if no named group with that name is loaded.
-		bool playNamedAnimationGroup(std::string_view name, int bodySection, int startFlag = 0, int loopCount = -1);
+		void playNamedAnimationGroup(std::string_view name, int bodySection, int startFlag = 0, int loopCount = -1);
+		void playSwitchedGroupForSection(AnimGroupID groupId, int bodySection, int startFlag, int loopCount, const AnimationGroup* previousGroup);
 		bool setSourceKeyframes(KeyframeDefinition* kfData, int sourceIndex, bool isBiped);
+		void makeInPlace(NI::Sequence* sequence);
 		bool linkAnimationSequenceToBones(NI::Sequence** sequences, int sourceIndex);
 		void updateMovementDelta(float timing, NI::Point3* inout_startingPosition, bool dontUpdatePositionDelta);
 
@@ -150,11 +162,17 @@ namespace TES3 {
 
 		void deactivateSources();
 		void reactivateSources();
+		void resyncSectionSources(AnimGroupID restartGroup = AnimGroupID::NONE);
 
 		bool applyTargetGroup(const TargetAnimGroup& targetGroup);
 		bool getVanillaTarget(AnimGroupID groupId, TargetAnimGroup& out_target);
 		bool hasNamedGroup(std::string_view name);
 		void mergeAnimGroup(AnimationGroup* animGroup, int sourceIndex);
+		int getAnimGroupSource(AnimGroupID groupId) const;
+		AnimationGroup* getAnimGroup(AnimGroupID groupId) const;
+		void clearAnimGroup(AnimGroupID groupId);
+		void destroySourceSequences(int sourceIndex);
+		std::string getSequenceName(int sourceIndex, int bodySection) const;
 		bool setOverrideSourceKeyframes(KeyframeDefinition* animData);
 		void onSectionInheritAnim(int bodySection);
 		void swapAnimationGroups(AnimGroupID animationGroup1, AnimGroupID animationGroup2);
@@ -168,11 +186,12 @@ namespace TES3 {
 		bool addCustomAnim(KeyframeDefinition* kfData);
 		bool applyCustomAnim(std::string_view name);
 		bool removeCustomAnim(std::string_view name);
+		void removeCustomAnimAtSource(int sourceIndex);
+		bool removeAllCustomAnims();
 		void resetCustomAnims();
 
-		std::span<SequenceGroup> getKeyframeSources();
-		std::span<SequenceGroup> getVanillaKeyframeSources();
-		std::reference_wrapper<decltype(customAnimDefinitions)> getAnimationDefinitions();
+		sol::table getKeyframeSources_lua(sol::this_state ts) const;
+		std::vector<KeyframeDefinition*> getAnimationDefinitions() const;
 
 		static void patch();
 	};

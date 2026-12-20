@@ -1,6 +1,6 @@
 return {
 	type = "value",
 	readOnly = true,
-	description = [[The sequence groups of each animation source applied to this actor. The first three entries are the vanilla animation sources, and any additional entries are custom animation sources. Each sequence group holds the sequences for the lower, upper, and left arm body sections. The entries are only valid while the actor's animation data exists, so don't keep them after the actor is unloaded. The length doesn't change after you read this property. Read the property again after loading a new animation.]],
+	description = [[The sequence groups of each animation source applied to this actor. The first three entries are the vanilla animation sources, and any additional entries are custom animation sources. Each sequence group holds the sequences for the lower, upper, and left arm body sections. Accessing this property creates a new list of copies; the returned sequence groups are not updated when animation sources are added or changed.]],
 	valuetype = "tes3animationDataSequenceGroup[]",
 }

@@ -22,6 +22,7 @@
 
 #include "TES3Actor.h"
 #include "TES3Alchemy.h"
+#include "TES3AnimationGroup.h"
 #include "TES3Cell.h"
 #include "TES3DialogueInfo.h"
 #include "TES3GlobalVariable.h"
@@ -464,6 +465,12 @@ namespace TES3 {
 	bool MeshData::releaseKeyframes(KeyframeDefinition* kfData) {
 		if (!kfData) {
 			return false;
+		}
+
+		// A failed load is never cached and has a count of 0. Only its caller holds it, so no lock is needed.
+		if (kfData->refCount == 0 && !kfData->hasLowerSequence()) {
+			kfData->destroyUncached();
+			return true;
 		}
 
 		// The count change and the unlink are one hold. The entry is found by its file name, as in the engine.

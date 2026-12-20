@@ -4294,6 +4294,9 @@ namespace mwse::lua {
 		return TES3_CombatSession_faceActorWithConditions(session, mact);
 	}
 
+	static_assert(offsetof(TES3::MobileActor, actorFlags) == 0x10);
+	static_assert(TES3::MobileActorFlag::IdleAnim == 0x10000000);
+
 	__declspec(naked) void patchAIMovementFacing() {
 		__asm {
 			test dword ptr [esi + 0x10], 0x10000000		// mact.actorFlags & TES3::MobileActorFlag::IdleAnim
@@ -6566,9 +6569,9 @@ namespace mwse::lua {
 		genCallEnforced(0x540B09, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection));
 		genCallEnforced(0x540B1E, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection));
 		genCallEnforced(0x540EF9, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection));
-		genCallEnforced(0x745B89, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection));
-		genCallEnforced(0x745B9E, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection));
-		genCallEnforced(0x745BB3, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection));
+		genCallEnforced(0x745B89, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection)); // MCP-132 added function
+		genCallEnforced(0x745B9E, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection)); // MCP-132 added function
+		genCallEnforced(0x745BB3, 0x470AE0, *reinterpret_cast<DWORD*>(&AnimationData_playAnimationGroupForSection)); // MCP-132 added function
 
 		// Modify actor animation controller to allow blocking animation changes.
 		auto ActorAnimController_selectMovementAnimAndUpdate = &TES3::ActorAnimationController::selectMovementAnimAndUpdate;

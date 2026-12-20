@@ -1,12 +1,14 @@
 #include "TES3ActorAnimationController.h"
 #include "TES3AnimationData.h"
 #include "TES3DataHandler.h"
+#include "TES3Util.h"
 
 #include "NINode.h"
 #include "NIKeyframeManager.h"
 
 #include "LuaManager.h"
 #include "MemoryUtil.h"
+#include "StringUtil.h"
 
 #include "LuaAnimationTriggerEvent.h"
 #include "LuaPlayAnimationGroupEvent.h"
@@ -14,9 +16,14 @@
 namespace TES3 {
 	constexpr int VanillaSourceCount = 3;
 	constexpr int BaseAnimSourceIndex = 2;
+	constexpr int OverrideSourceIndex = 0;
 	constexpr int BodySectionCount = 3;
-	// The engine reads a group's source index as a signed byte, so 127 is the last usable index.
+
+	// Engine sign-extends animGroupSourceIndices, limiting usable indices to 0..127.
 	constexpr int MaxSourceCount = 128;
+
+	// Engine reads 255 as -1 for "no source".
+	constexpr int NoAnimGroupSourceIndex = 255;
 	constexpr float fixedPointSpeedScale = 256.0f;
 
 	//
@@ -39,7 +46,15 @@ namespace TES3 {
 	}
 
 	const auto TES3_AnimationData_playAnimationGroupForSection = reinterpret_cast<void(__thiscall*)(AnimationDataVanilla*, AnimGroupID, int, int, int)>(0x470AE0);
-	bool AnimationDataVanilla::triggerPlayGroupEvent(AnimGroupID& animationGroup, int bodySection, int& startFlag, int& loopCount) {
+	void AnimationDataVanilla::playAnimationGroupForSection(AnimGroupID animationGroup, int bodySection, int startFlag, int loopCount) {
+		if (!triggerPlayAnimationGroupEvent(animationGroup, bodySection, startFlag, loopCount)) {
+			return;
+		}
+
+		playAnimationGroupForSectionVanilla(animationGroup, bodySection, startFlag, loopCount);
+	}
+
+	bool AnimationDataVanilla::triggerPlayAnimationGroupEvent(AnimGroupID& animationGroup, int bodySection, int& startFlag, int& loopCount) {
 		if (mwse::lua::event::PlayAnimationGroupEvent::getEventEnabled()) {
 			const auto stateHandle = mwse::lua::LuaManager::getInstance().getThreadSafeStateHandle();
 			sol::object response = stateHandle.triggerEvent(new mwse::lua::event::PlayAnimationGroupEvent(reinterpret_cast<AnimationData*>(this), int(animationGroup), bodySection, startFlag, loopCount));
@@ -57,25 +72,17 @@ namespace TES3 {
 				loopCount = eventData.get_or("loopCount", loopCount);
 			}
 		}
+
 		return true;
 	}
 
-	void AnimationDataVanilla::playAnimationGroupForSection(AnimGroupID animationGroup, int bodySection, int startFlag, int loopCount) {
-		if (!triggerPlayGroupEvent(animationGroup, bodySection, startFlag, loopCount)) {
-			return;
-		}
-
+	void AnimationDataVanilla::playAnimationGroupForSectionVanilla(AnimGroupID animationGroup, int bodySection, int startFlag, int loopCount) {
 		TES3_AnimationData_playAnimationGroupForSection(this, animationGroup, bodySection, startFlag, loopCount);
 	}
 
 	const auto TES3_AnimationData_setHeadNode = reinterpret_cast<void(__thiscall*)(AnimationDataVanilla*, NI::Node*)>(0x4704B0);
 	void AnimationDataVanilla::setHeadNode(NI::Node* head) {
 		TES3_AnimationData_setHeadNode(this, head);
-	}
-
-	const auto TES3_AnimationData_setSourceKeyframes = reinterpret_cast<bool(__thiscall*)(AnimationDataVanilla*, KeyframeDefinition*, int, bool)>(0x46BA30);
-	bool AnimationDataVanilla::setSourceKeyframes(KeyframeDefinition* kfData, int sourceIndex, bool isBiped) {
-		return TES3_AnimationData_setSourceKeyframes(this, kfData, sourceIndex, isBiped);
 	}
 
 	const auto TES3_AnimationData_updateMovementDelta = reinterpret_cast<bool(__thiscall*)(AnimationDataVanilla*, float, NI::Point3*, bool)>(0x470320);
@@ -115,10 +122,10 @@ namespace TES3 {
 
 		if (jumpToLoopEnd) {
 			// Advance the lower section animation directly to the end of the loop.
-			auto lowerGroup = currentAnimGroups[0];
-			if (lowerGroup <= AnimGroupID::Last && animationGroups[int(lowerGroup)] && AnimationGroup::getActionClass(lowerGroup) == AnimGroupActionClass::Looping) {
-				const int Action_Looping_LoopEnd = 3;
-				auto loopEndTiming = animationGroups[int(lowerGroup)]->actionTimings[Action_Looping_LoopEnd];
+			const auto lowerGroup = currentAnimGroups[0];
+			if (lowerGroup <= AnimGroupID::Last && animationGroups[int(lowerGroup)] &&
+				AnimationGroup::getActionClass(lowerGroup) == AnimGroupActionClass::Looping) {
+				auto loopEndTiming = animationGroups[int(lowerGroup)]->actionTimings[AnimationGroup::ActionIndex::Looping_LoopEnd];
 
 				// Only move timing forward. Apply to all sections with the same animation as the lower section.
 				if (timings[0] < loopEndTiming) {
@@ -137,13 +144,20 @@ namespace TES3 {
 		timings[bodySection] = t;
 
 		// Update index of next soundgen event.
-		int i, count = animGroupSoundGenCounts[int(groupId)];
-		for (i = 0; i < count; ++i) {
-			if (t <= animGroupSoundGens[int(groupId)][i]->startTime) {
-				break;
-			}
+		const std::span soundGens{ animGroupSoundGens[int(groupId)], animGroupSoundGenCounts[int(groupId)] };
+		const auto nextSoundGen = std::ranges::find_if(soundGens, [t](const auto key) { return t <= key->startTime; });
+		currentSoundGenIndices[bodySection] = int(nextSoundGen - soundGens.begin());
+	}
+
+	void AnimationDataVanilla::setCurrentTiming(int bodySection, float t) {
+		auto groupId = currentAnimGroups[bodySection];
+		if (int(groupId) <= int(AnimGroupID::Last)) {
+			setTiming(groupId, bodySection, t);
 		}
-		currentSoundGenIndices[bodySection] = i;
+		else {
+			timings[bodySection] = t;
+			currentSoundGenIndices[bodySection] = 0;
+		}
 	}
 
 	void AnimationData::swapAnimationGroups(AnimGroupID animationGroup1, AnimGroupID animationGroup2) {
@@ -161,7 +175,7 @@ namespace TES3 {
 
 			if (group == g1 || group == g2) {
 				// Ensure correct sequence is activated.
-				int prevSource = currentAnimGroupSources[i], newSource = animGroupSourceIndices[group];
+				int prevSource = currentAnimGroupSources[i], newSource = getAnimGroupSource(AnimGroupID(group));
 				if (prevSource != newSource) {
 					if (prevSource != -1) {
 						auto prevSeq = customSources[prevSource].at(i);
@@ -169,16 +183,20 @@ namespace TES3 {
 							manager->deactivateSequence(prevSeq);
 						}
 					}
-					auto newSeq = customSources[newSource].at(i);
-					if (newSeq) {
-						manager->activateSequence(newSeq);
+					if (newSource != -1) {
+						auto newSeq = customSources[newSource].at(i);
+						if (newSeq) {
+							manager->activateSequence(newSeq);
+						}
 					}
 					currentAnimGroupSources[i] = newSource;
 				}
 
-				// Reset timing to the start of the current action.
-				float t = animationGroups[group]->actionTimings[currentActionIndices[i]];
-				setTiming(AnimGroupID(group), i, t);
+				// Reset timing to the start of the current action. A swapped-in slot may be empty.
+				if (animationGroups[group]) {
+					float t = animationGroups[group]->actionTimings[currentActionIndices[i]];
+					setTiming(AnimGroupID(group), i, t);
+				}
 			}
 		}
 
@@ -217,16 +235,24 @@ namespace TES3 {
 		return std::ref(loopCounts);
 	}
 
-	std::reference_wrapper<decltype(AnimationDataVanilla::timings)> AnimationDataVanilla::getTimings() {
-		return std::ref(timings);
+	AnimationDataVanilla::TimingView::iterator AnimationDataVanilla::TimingView::begin() const {
+		return animationData->timings;
+	}
+
+	AnimationDataVanilla::TimingView::iterator AnimationDataVanilla::TimingView::end() const {
+		return animationData->timings + 3;
+	}
+
+	size_t AnimationDataVanilla::TimingView::size() const {
+		return 3;
+	}
+
+	AnimationDataVanilla::TimingView AnimationDataVanilla::getTimings() {
+		return { this };
 	}
 
 	std::reference_wrapper<decltype(AnimationDataVanilla::animationGroups)> AnimationDataVanilla::getAnimationGroups() {
 		return std::ref(animationGroups);
-	}
-
-	std::reference_wrapper<decltype(AnimationDataVanilla::keyframeSources)> AnimationDataVanilla::getKeyframeSources() {
-		return std::ref(keyframeSources);
 	}
 
 	std::reference_wrapper<decltype(AnimationDataVanilla::currentAnimGroupSources)> AnimationDataVanilla::getCurrentAnimGroupSources() {
@@ -267,14 +293,13 @@ namespace TES3 {
 		::new (&namedGroups) decltype(namedGroups);
 		::new (&temporarySwitchedGroups) decltype(temporarySwitchedGroups);
 
-		// Lua holds references to the elements of customSources, so it must never reallocate.
-		customSources.reserve(MaxSourceCount);
-
 		// Ensure there are 3 initial sources to match vanilla.
 		// customSources elements are zeroed by the SequenceGroup ctor.
 		customSources.resize(VanillaSourceCount);
 		customAnimDefinitions.resize(VanillaSourceCount);
 		std::fill(customAnimDefinitions.begin(), customAnimDefinitions.end(), nullptr);
+
+		ownsOverrideAnimDefinition = false;
 
 		// Set vanilla sequence pointers to some obvious junk data to catch accesses.
 		memset(keyframeSources, 0xCD, sizeof(keyframeSources));
@@ -282,15 +307,21 @@ namespace TES3 {
 		return this;
 	}
 
+	const auto TES3_AnimationData_makeInPlace = reinterpret_cast<void(__thiscall*)(AnimationData*, NI::Sequence*)>(0x46BD50);
+	void AnimationData::makeInPlace(NI::Sequence* sequence) {
+		TES3_AnimationData_makeInPlace(this, sequence);
+	}
+
 	const auto TES3_AnimationData_linkAnimationSequenceToBones = reinterpret_cast<bool(__thiscall*)(AnimationData*, NI::Sequence**, int)>(0x46BB50);
 	bool AnimationData::linkAnimationSequenceToBones(NI::Sequence** sequences, int sourceIndex) {
-		auto original = sequences[0];
-		if (original == nullptr || sequences[1] != nullptr) {
+		// Split a clone so a failed split does not destroy the shared definition's sequence.
+		const auto original = sequences[0];
+		const auto copy = original && !sequences[1] ? original->clone() : nullptr;
+		if (!copy) {
 			return TES3_AnimationData_linkAnimationSequenceToBones(this, sequences, sourceIndex);
 		}
 
-		// Split a copy, so that a failed split leaves the shared definition intact.
-		sequences[0] = original->clone();
+		sequences[0] = copy;
 		if (TES3_AnimationData_linkAnimationSequenceToBones(this, sequences, sourceIndex)) {
 			original->release();
 			return true;
@@ -301,9 +332,9 @@ namespace TES3 {
 	}
 
 	const auto TES3_AnimationData_dtor = reinterpret_cast<void(__thiscall*)(AnimationData*)>(0x46B830);
-	void AnimationData::dtor() {
-		const auto NI_Sequence_deleting_dtor = reinterpret_cast<void(__thiscall*)(NI::Sequence*, char)>(0x4F05E0);
+	const auto NI_Sequence_deleting_dtor = reinterpret_cast<void(__thiscall*)(NI::Sequence*, char)>(0x4F05E0);
 
+	void AnimationData::dtor() {
 		// Clean up all sequences.
 		if (manager) {
 			manager->deactivateAll();
@@ -318,8 +349,11 @@ namespace TES3 {
 			}
 		}
 
-		// Release loaded animations. Leave vanilla animations.
+		// Release loaded animations. Leave vanilla animations, which the actor owns.
 		auto modelLoader = DataHandler::get()->nonDynamicData->meshData;
+		if (ownsOverrideAnimDefinition) {
+			modelLoader->releaseKeyframes(customAnimDefinitions[OverrideSourceIndex]);
+		}
 		for (int i = VanillaSourceCount; i < int(customAnimDefinitions.size()); ++i) {
 			if (customAnimDefinitions[i]) {
 				modelLoader->releaseKeyframes(customAnimDefinitions[i]);
@@ -345,29 +379,46 @@ namespace TES3 {
 		}
 
 		if (size_t(sourceIndex) >= customAnimDefinitions.size()) {
-			// Allocate space for the new source. The engine will write to the sequence group for the source.
+			// Allocate space for the new source.
 			customAnimDefinitions.resize(sourceIndex + 1);
 			customSources.resize(sourceIndex + 1);
 		}
 
-		// A definition without a sequence has nothing to set up.
-		if (kfData && kfData->sequences[0] == nullptr) {
+		auto& source = customSources[sourceIndex];
+		if (actorNode == nullptr || kfData == nullptr || !kfData->hasLowerSequence() || source.lower) {
 			return false;
 		}
 
-		// Store anim source. This is read by extension code inside setSourceKeyframes.
+		// Store anim source before splitting so getSequenceName can read it.
 		customAnimDefinitions[sourceIndex] = kfData;
 
-		// Call original function, which has some patches applied.
-		bool result = TES3_AnimationData_setSourceKeyframes(this, kfData, sourceIndex, isBiped);
+		// Name clones after their destination source so NI::KeyframeManager entries never collide.
+		const auto nameClone = [&](NI::Sequence* clone, int bodySection) {
+			mwse::tes3::setDataString(&clone->name, (getSequenceName(sourceIndex, bodySection) + '$').c_str());
+		};
 
-		// A biped source whose sequence could not be split into body sections is not set up.
-		if (result && isBiped && kfData && kfData->sequences[1] == nullptr && actorNode->getObjectByName("Bip01")) {
-			customAnimDefinitions[sourceIndex] = nullptr;
-			return false;
+		makeInPlace(kfData->sequences[0]);
+		if (isBiped && actorNode->getObjectByName("Bip01")) {
+			if (!linkAnimationSequenceToBones(kfData->sequences, sourceIndex)) {
+				mwse::tes3::logAndShowError("%s animation keyframes do not belong to anim groups!\r\n", kfData->filename);
+				customAnimDefinitions[sourceIndex] = nullptr;
+				return false;
+			}
+
+			for (int bodySection = 0; bodySection < BodySectionCount; ++bodySection) {
+				if (auto clone = source.at(bodySection)) {
+					nameClone(clone, bodySection);
+				}
+			}
+		}
+		else {
+			source.lower = kfData->sequences[0]->clone(true);
+			if (sourceIndex >= VanillaSourceCount) {
+				nameClone(source.lower, 0);
+			}
 		}
 
-		if (result && isBiped) {
+		if (isBiped) {
 			// Check cloned sequences for bones that don't exist and remove them.
 			for (int bodySection = 0; bodySection < BodySectionCount; ++bodySection) {
 				auto seq = customSources[sourceIndex].at(bodySection);
@@ -396,7 +447,13 @@ namespace TES3 {
 				seq->controllers.endIndex = removeIndex;
 			}
 		}
-		return result;
+
+		for (int bodySection = 0; bodySection < BodySectionCount; ++bodySection) {
+			if (auto seq = source.at(bodySection)) {
+				manager->addSequence(seq);
+			}
+		}
+		return true;
 	}
 
 	void AnimationData::mergeAnimGroup(AnimationGroup* animGroup, int sourceIndex) {
@@ -427,20 +484,94 @@ namespace TES3 {
 		animGroupSoundGenCounts[i] = soundGenCount;
 		if (soundGenCount > 0) {
 			auto soundGenArray = se::memory::_new<AnimationGroup::SoundGenKey*>(soundGenCount);
-			for (unsigned int i = 0; i < soundGenCount; ++i) {
-				soundGenArray[i] = animGroup->soundGenKeys + i;
+			for (unsigned int keyIndex = 0; keyIndex < soundGenCount; ++keyIndex) {
+				soundGenArray[keyIndex] = animGroup->soundGenKeys + keyIndex;
 			}
 			animGroupSoundGens[i] = soundGenArray;
 		}
 	}
 
 	bool AnimationData::setOverrideSourceKeyframes(KeyframeDefinition* kfData) {
-		constexpr int specialSourceIndex = 0;
-		bool success = setSourceKeyframes(kfData, specialSourceIndex, true);
-		if (success) {
-			mergeAnimGroups(kfData->animationGroups, specialSourceIndex);
+		auto previousDefinition = customAnimDefinitions[OverrideSourceIndex];
+
+		if (!setSourceKeyframes(kfData, OverrideSourceIndex, true)) {
+			customAnimDefinitions[OverrideSourceIndex] = previousDefinition;
+			return false;
 		}
-		return success;
+
+		// Retain the definition while this override source is installed.
+		kfData->refCount++;
+		ownsOverrideAnimDefinition = true;
+
+		mergeAnimGroups(kfData->animationGroups, OverrideSourceIndex);
+		return true;
+	}
+
+	int AnimationData::getAnimGroupSource(AnimGroupID groupId) const {
+		int sourceIndex = animGroupSourceIndices[int(groupId)];
+		return sourceIndex == NoAnimGroupSourceIndex ? -1 : sourceIndex;
+	}
+
+	AnimationGroup* AnimationData::getAnimGroup(AnimGroupID groupId) const {
+		return groupId <= AnimGroupID::Last ? animationGroups[int(groupId)] : nullptr;
+	}
+
+	void AnimationData::clearAnimGroup(AnimGroupID groupId) {
+		int i = int(groupId);
+
+		animationGroups[i] = nullptr;
+		animGroupSourceIndices[i] = NoAnimGroupSourceIndex;
+		approxRootTravelSpeeds[i] = 0;
+
+		if (animGroupSoundGens[i]) {
+			se::memory::_delete(animGroupSoundGens[i]);
+		}
+		animGroupSoundGens[i] = nullptr;
+		animGroupSoundGenCounts[i] = 0;
+
+		for (int section = 0; section < BodySectionCount; ++section) {
+			if (currentAnimGroups[section] == groupId) {
+				currentAnimGroups[section] = AnimGroupID::NONE;
+				currentAnimGroupSources[section] = -1;
+			}
+		}
+	}
+
+	void AnimationData::destroySourceSequences(int sourceIndex) {
+		auto& source = customSources[sourceIndex];
+
+		for (int section = 0; section < BodySectionCount; ++section) {
+			auto seq = source.at(section);
+			if (seq) {
+				if (manager) {
+					manager->deactivateSequence(seq);
+					manager->removeSequence(seq);
+				}
+				NI_Sequence_deleting_dtor(seq, 1);
+			}
+		}
+
+		for (int section = 0; section < BodySectionCount; ++section) {
+			if (currentAnimGroupSources[section] == sourceIndex) {
+				currentAnimGroupSources[section] = -1;
+			}
+		}
+
+		source.lower = nullptr;
+		source.upper = nullptr;
+		source.leftArm = nullptr;
+	}
+
+	const auto TES3_animationSequenceNames = reinterpret_cast<const char**>(0x7889CC);
+
+	std::string AnimationData::getSequenceName(int sourceIndex, int bodySection) const {
+		if (sourceIndex < VanillaSourceCount) {
+			return TES3_animationSequenceNames[sourceIndex * BodySectionCount + bodySection];
+		}
+
+		// Skip "Special Anim " to get the section name.
+		const auto sectionName = TES3_animationSequenceNames[bodySection] + 0xD;
+		return fmt::format("{} ({})", customAnimDefinitions.at(sourceIndex)->filename, sectionName);
 	}
 
 	void AnimationData::mergeAnimGroups(AnimationGroup* firstGroup, int sourceIndex) {
@@ -455,9 +586,9 @@ namespace TES3 {
 		// It is a compromise design which is easier than patching every animation group access and comparison.
 		auto expireSwitch = temporarySwitchedGroups.end();
 
-		// De-activate any previous temporary anim group on this body section that does not match the target group id.
 		for (auto t = temporarySwitchedGroups.begin(); t != temporarySwitchedGroups.end(); ++t) {
 			if (t->temporary.group->groupId != target.group->groupId && t->activeSections[bodySection]) {
+				// De-activate previous temporary anim group.
 				t->activeSections[bodySection] = false;
 				// Retire it if no section is using it.
 				if (!(t->activeSections[0] || t->activeSections[1] || t->activeSections[2])) {
@@ -471,8 +602,7 @@ namespace TES3 {
 			temporarySwitchedGroups.erase(expireSwitch);
 		}
 
-		// Check for matching group id after any erasure, so the pointer stays valid below.
-		// There may be different animations with the same id, but only one can be active.
+		// Look up any existing switch after erasing expired entries.
 		TemporarySwitchedGroup* existingSwitch = nullptr;
 		for (auto& t : temporarySwitchedGroups) {
 			if (t.temporary.group->groupId == target.group->groupId) {
@@ -488,7 +618,7 @@ namespace TES3 {
 			int groupId = int(target.group->groupId);
 			TemporarySwitchedGroup tsg{
 				target,
-				TargetAnimGroup{ animationGroups[groupId], animGroupSourceIndices[groupId] },
+				TargetAnimGroup{ animationGroups[groupId], getAnimGroupSource(target.group->groupId) },
 				{ false, false, false }
 			};
 			tsg.activeSections[bodySection] = true;
@@ -502,8 +632,6 @@ namespace TES3 {
 				// Replace the anim group without regard to the other body sections. A limitation of this design.
 				existingSwitch->temporary = target;
 				applyTargetGroup(target);
-				// Set the animation for this section to idle, so that the engine can detect the transition between two anim groups with the same id.
-				currentAnimGroups[bodySection] = AnimGroupID::Idle;
 			}
 		}
 	}
@@ -539,15 +667,9 @@ namespace TES3 {
 		}
 		else {
 			// There was no original group present, and the current animation may need to be reset to idle.
-			auto revertGroupId = tsg.temporary.group->groupId;
-			animationGroups[int(revertGroupId)] = nullptr;
-			animGroupSourceIndices[int(revertGroupId)] = -1;
-
-			for (int i = 0; i < BodySectionCount; ++i) {
-				if (currentAnimGroups[i] == revertGroupId) {
-					currentAnimGroups[i] = AnimGroupID::NONE;
-				}
-			}
+			deactivateSources();
+			clearAnimGroup(tsg.temporary.group->groupId);
+			reactivateSources();
 		}
 	}
 
@@ -564,47 +686,64 @@ namespace TES3 {
 			return;
 		}
 
-		// This function is a replacement for the vanilla engine function.
-		// Trigger the event before changing any state, so that blocking leaves the animation state untouched.
-		if (!triggerPlayGroupEvent(groupId, bodySection, startFlag, loopCount)) {
+		if (!triggerPlayAnimationGroupEvent(groupId, bodySection, startFlag, loopCount)) {
 			return;
 		}
 
-		// Cancel any active temporary animation for this body section.
+		// Cancel any active temporary animation only after the event allows the play.
+		const auto previousGroup = getAnimGroup(groupId);
 		revertTemporarySwitches(bodySection);
 
-		TES3_AnimationData_playAnimationGroupForSection(this, groupId, bodySection, startFlag, loopCount);
+		playSwitchedGroupForSection(groupId, bodySection, startFlag, loopCount, previousGroup);
 	}
 
-	bool AnimationData::playNamedAnimationGroup(std::string_view name, int bodySection, int startFlag, int loopCount) {
+	void AnimationData::playNamedAnimationGroup(std::string_view name, int bodySection, int startFlag, int loopCount) {
 		// Prevent out-of-bounds array access.
 		if (bodySection < 0 || bodySection > 2) {
-			return false;
+			return;
 		}
 
-		auto iter = namedGroups.find(KeyframeDefinition::toCanonicalName(name));
+		const auto canonicalName = KeyframeDefinition::toCanonicalName(name);
+		auto iter = namedGroups.find(canonicalName);
 		if (iter == namedGroups.end()) {
-			return false;
+			return;
 		}
-		auto& namedTarget = iter->second;
+		const auto namedGroupId = iter->second.group->groupId;
+		auto groupId = namedGroupId;
 
-		// Trigger the event before changing any state, so that blocking leaves the animation state untouched.
-		auto groupId = namedTarget.group->groupId;
-		if (!triggerPlayGroupEvent(groupId, bodySection, startFlag, loopCount)) {
-			return true;
+		if (!triggerPlayAnimationGroupEvent(groupId, bodySection, startFlag, loopCount)) {
+			return;
 		}
-		if (groupId != namedTarget.group->groupId) {
-			// The event redirected the play to a different group id. Play it as a regular group.
+
+		// Play redirected group directly without installing a named switch.
+		if (groupId != namedGroupId) {
+			const auto previousGroup = getAnimGroup(groupId);
 			revertTemporarySwitches(bodySection);
-			TES3_AnimationData_playAnimationGroupForSection(this, groupId, bodySection, startFlag, loopCount);
-			return true;
+			playSwitchedGroupForSection(groupId, bodySection, startFlag, loopCount, previousGroup);
+			return;
 		}
 
-		// Playing named animations is automatically temporary.
-		setTemporarySwitch(namedTarget, bodySection);
+		// The event can mutate animation data, so resolve the named target again afterwards.
+		iter = namedGroups.find(canonicalName);
+		if (iter == namedGroups.end()) {
+			return;
+		}
 
-		TES3_AnimationData_playAnimationGroupForSection(this, groupId, bodySection, startFlag, loopCount);
-		return true;
+		groupId = iter->second.group->groupId;
+		const auto previousGroup = getAnimGroup(groupId);
+		setTemporarySwitch(iter->second, bodySection);
+
+		playSwitchedGroupForSection(groupId, bodySection, startFlag, loopCount, previousGroup);
+	}
+
+	// Force an immediate restart when a switch replaced the group in a slot this section is already playing.
+	void AnimationData::playSwitchedGroupForSection(AnimGroupID groupId, int bodySection, int startFlag, int loopCount, const AnimationGroup* previousGroup) {
+		const bool isImmediate = startFlag != 0;
+		if (isImmediate && currentAnimGroups[bodySection] == groupId && getAnimGroup(groupId) != previousGroup) {
+			currentAnimGroups[bodySection] = AnimGroupID::Idle;
+		}
+
+		playAnimationGroupForSectionVanilla(groupId, bodySection, startFlag, loopCount);
 	}
 
 	void AnimationData::deactivateSources() {
@@ -637,33 +776,40 @@ namespace TES3 {
 		updateMovementDelta(timings[0], &unused, true);
 	}
 
+	// Resync playing sections to their group's source and restart timings. Call while deactivated.
+	void AnimationData::resyncSectionSources(AnimGroupID restartGroup) {
+		for (int i = 0; i < BodySectionCount; ++i) {
+			auto groupId = currentAnimGroups[i];
+			if (groupId > AnimGroupID::Last || animationGroups[int(groupId)] == nullptr) {
+				continue;
+			}
+
+			const int sourceIndex = getAnimGroupSource(groupId);
+			if (currentAnimGroupSources[i] != sourceIndex || groupId == restartGroup) {
+				currentAnimGroupSources[i] = sourceIndex;
+				float t = animationGroups[int(groupId)]->actionTimings[currentActionIndices[i]];
+				setTiming(groupId, i, t);
+			}
+		}
+	}
+
 	bool AnimationData::applyTargetGroup(const TargetAnimGroup& targetGroup) {
-		int sourceIndex = targetGroup.sourceIndex;
+		const auto targetId = targetGroup.group->groupId;
+		const bool groupChanged = animationGroups[int(targetId)] != targetGroup.group;
 
 		// Merge in group.
 		deactivateSources();
-		mergeAnimGroup(targetGroup.group, sourceIndex);
+		mergeAnimGroup(targetGroup.group, targetGroup.sourceIndex);
 
-		// Reset source indices and timings to the start of the action for any currently running anims, if they use the new group.
-		for (int i = 0; i < BodySectionCount; ++i) {
-			auto groupId = int(currentAnimGroups[i]);
-			if (groupId > int(AnimGroupID::Last) || animationGroups[groupId] == nullptr) {
-				continue;
-			}
-			if (animGroupSourceIndices[groupId] == sourceIndex && currentAnimGroupSources[i] != sourceIndex) {
-				currentAnimGroupSources[i] = sourceIndex;
-				float t = animationGroups[groupId]->actionTimings[currentActionIndices[i]];
-				setTiming(AnimGroupID(groupId), i, t);
-			}
-		}
-	reactivateSources();
+		// Restart sections playing a replaced group even if the source index did not change.
+		resyncSectionSources(groupChanged ? targetId : AnimGroupID::NONE);
+		reactivateSources();
 
 		return true;
 	}
 
 	bool AnimationData::hasNamedGroup(std::string_view name) {
-		auto iter = namedGroups.find(KeyframeDefinition::toCanonicalName(name));
-		return iter != namedGroups.end();
+		return namedGroups.contains(KeyframeDefinition::toCanonicalName(name));
 	}
 
 	void AnimationData::onSectionInheritAnim(int bodySection) {
@@ -718,19 +864,24 @@ namespace TES3 {
 			return false;
 		}
 
-		// Refuse the source before anything changes. The failure path below removes the last slot.
-		if (customAnimDefinitions.size() >= size_t(MaxSourceCount)) {
+		// Reuse a freed custom slot so existing source indices stay stable.
+		auto freeSlot = std::find(customAnimDefinitions.begin() + VanillaSourceCount, customAnimDefinitions.end(), nullptr);
+		const int sourceIndex = freeSlot - customAnimDefinitions.begin();
+		if (sourceIndex >= MaxSourceCount) {
 			return false;
 		}
 
-		// Call source setup function that will add to customAnimDefinitions and customSources.
-		int sourceIndex = customAnimDefinitions.size();
-		bool isBiped = customSources[BaseAnimSourceIndex].upper != nullptr;
-
+		const bool isAppending = freeSlot == customAnimDefinitions.end();
+		const bool isBiped = customSources[BaseAnimSourceIndex].upper != nullptr;
 		if (!setSourceKeyframes(kfData, sourceIndex, isBiped)) {
-			// Setup can only fail before any sequences are created. Remove the slots it appended.
-			customAnimDefinitions.pop_back();
-			customSources.pop_back();
+			// Release the slot if setup failed.
+			if (isAppending) {
+				customAnimDefinitions.pop_back();
+				customSources.pop_back();
+			}
+			else {
+				customAnimDefinitions[sourceIndex] = nullptr;
+			}
 			return false;
 		}
 		DataHandler::get()->nonDynamicData->meshData->retainKeyframes(kfData);
@@ -756,45 +907,44 @@ namespace TES3 {
 		// Merge in groups from this anim.
 		deactivateSources();
 		mergeAnimGroups(kfData->animationGroups, sourceIndex);
-
-		// Reset source indices and timings to the start of the action for any currently running anims, if they use any of the new groups.
-		for (int i = 0; i < BodySectionCount; ++i) {
-			auto groupId = int(currentAnimGroups[i]);
-			if (groupId > int(AnimGroupID::Last) || animationGroups[groupId] == nullptr) {
-				continue;
-			}
-			if (animGroupSourceIndices[groupId] == sourceIndex && currentAnimGroupSources[i] != sourceIndex) {
-				currentAnimGroupSources[i] = sourceIndex;
-				float t = animationGroups[groupId]->actionTimings[currentActionIndices[i]];
-				setTiming(AnimGroupID(groupId), i, t);
-			}
-		}
-	reactivateSources();
+		resyncSectionSources();
+		reactivateSources();
 
 		return true;
 	}
 
 	bool AnimationData::removeCustomAnim(std::string_view name) {
-		auto iter = std::find_if(customAnimDefinitions.begin(), customAnimDefinitions.end(),
-			[&](TES3::KeyframeDefinition* anim) { return anim && name == anim->filename; }
+		// Match custom sources case-insensitively to match the model loader cache.
+		auto iter = std::find_if(customAnimDefinitions.begin() + VanillaSourceCount, customAnimDefinitions.end(),
+			[&](TES3::KeyframeDefinition* anim) { return anim && se::string::iequal(name, anim->filename); }
 		);
 		if (iter == customAnimDefinitions.end()) {
 			return false;
 		}
-		int sourceIndex = iter - customAnimDefinitions.begin();
-		auto kfData = *iter;
+		removeCustomAnimAtSource(iter - customAnimDefinitions.begin());
+		return true;
+	}
+
+	void AnimationData::removeCustomAnimAtSource(int sourceIndex) {
+		auto kfData = customAnimDefinitions[sourceIndex];
 
 		deactivateSources();
 
-		// Remove any switched anim groups that use this source.
+		// Revert switched groups inline to avoid nesting deactivate/reactivate.
 		for (auto& tsg : temporarySwitchedGroups) {
 			if (tsg.original.sourceIndex == sourceIndex) {
-				// Set the original anim to a vanilla source.
-				getVanillaTarget(tsg.original.group->groupId, tsg.original);
+				// Fall back to a vanilla group or clear the original target.
+				if (!tsg.original.group || !getVanillaTarget(tsg.original.group->groupId, tsg.original)) {
+					tsg.original = TargetAnimGroup{ nullptr, -1 };
+				}
 			}
 			if (tsg.temporary.sourceIndex == sourceIndex) {
-				// Switch back to the original.
-				revertSwitchedGroup(tsg);
+				if (tsg.original.group) {
+					mergeAnimGroup(tsg.original.group, tsg.original.sourceIndex);
+				}
+				else {
+					clearAnimGroup(tsg.temporary.group->groupId);
+				}
 			}
 		}
 		const auto matchTemporarySourceIndex = [&](const auto& tsg) {
@@ -810,35 +960,36 @@ namespace TES3 {
 				if (getVanillaTarget(AnimGroupID(groupId), vanillaTarget)) {
 					mergeAnimGroup(vanillaTarget.group, vanillaTarget.sourceIndex);
 				}
+				else {
+					clearAnimGroup(AnimGroupID(groupId));
+				}
 			}
 		}
 
-		// Reset timings to the start of the action for any currently running anims, if they were using this source.
-		for (int i = 0; i < BodySectionCount; ++i) {
-			auto groupId = int(currentAnimGroups[i]);
-			if (groupId > int(AnimGroupID::Last) || animationGroups[groupId] == nullptr) {
-				continue;
-			}
-			if (currentAnimGroupSources[i] == sourceIndex) {
-				currentAnimGroupSources[i] = animGroupSourceIndices[groupId];
-				float t = animationGroups[groupId]->actionTimings[currentActionIndices[i]];
-				setTiming(AnimGroupID(groupId), i, t);
+		resyncSectionSources();
+		destroySourceSequences(sourceIndex);
+		reactivateSources();
+
+		// Clear named groups owned by this source before releasing kfData.
+		std::erase_if(namedGroups, [&](const auto& entry) { return entry.second.sourceIndex == sourceIndex; });
+
+		customAnimDefinitions[sourceIndex] = nullptr;
+		DataHandler::get()->nonDynamicData->meshData->releaseKeyframes(kfData);
+	}
+
+	bool AnimationData::removeAllCustomAnims() {
+		bool removedAny = false;
+		for (int sourceIndex = int(customAnimDefinitions.size()) - 1; sourceIndex >= VanillaSourceCount; --sourceIndex) {
+			if (customAnimDefinitions[sourceIndex]) {
+				removeCustomAnimAtSource(sourceIndex);
+				removedAny = true;
 			}
 		}
-	reactivateSources();
-
-		// Clear named groups from available names.
-		for (auto& namedGroup : kfData->namedGroups) {
-			namedGroups.erase(namedGroup.first);
-		}
-
-		return true;
+		return removedAny;
 	}
 
 	void AnimationData::resetCustomAnims() {
 		deactivateSources();
-
-		// Every group is re-merged from the vanilla sources below, so no temporary switch can remain valid.
 		temporarySwitchedGroups.clear();
 
 		// Merge in vanilla animations in original priority order.
@@ -848,32 +999,22 @@ namespace TES3 {
 			}
 		}
 
-		// Reset source indices and timings to the start of the action for any currently running anims.
-		for (int i = 0; i < BodySectionCount; ++i) {
-			auto groupId = int(currentAnimGroups[i]);
-			if (groupId > int(AnimGroupID::Last) || animationGroups[groupId] == nullptr) {
-				continue;
-			}
-			if (currentAnimGroupSources[i] != animGroupSourceIndices[groupId]) {
-				currentAnimGroupSources[i] = animGroupSourceIndices[groupId];
-				float t = animationGroups[groupId]->actionTimings[currentActionIndices[i]];
-				setTiming(AnimGroupID(groupId), i, t);
-			}
-		}
-
+		resyncSectionSources();
 		reactivateSources();
 	}
 
-	std::span<AnimationData::SequenceGroup> AnimationData::getKeyframeSources() {
-		return customSources;
+	// Return copies so Lua never holds pointers into customSources storage.
+	sol::table AnimationData::getKeyframeSources_lua(sol::this_state ts) const {
+		sol::state_view state = ts;
+		sol::table result = state.create_table(static_cast<int>(customSources.size()), 0);
+		for (size_t i = 0; i < customSources.size(); ++i) {
+			result[i + 1] = customSources[i];
+		}
+		return result;
 	}
 
-	std::span<AnimationData::SequenceGroup> AnimationData::getVanillaKeyframeSources() {
-		return { customSources.data(), size_t(VanillaSourceCount) };
-	}
-
-	std::reference_wrapper<decltype(AnimationData::customAnimDefinitions)> AnimationData::getAnimationDefinitions() {
-		return std::ref(customAnimDefinitions);
+	std::vector<KeyframeDefinition*> AnimationData::getAnimationDefinitions() const {
+		return customAnimDefinitions;
 	}
 
 	//
@@ -905,32 +1046,6 @@ namespace TES3 {
 		}
 	}
 	const size_t patchAddData_size = 0x2;
-
-	__declspec(naked) AnimationDataVanilla::SequenceGroup* setSourceKeyFrames_getSequenceGroup() {
-		__asm {
-			mov ebp, [esi + CUSTOM_SOURCES_OFFSET]	// ebp = esi->customSources.begin
-			lea eax, [edi + edi*2]
-			lea ebp, [ebp + eax*4]	// ebp = ebp + edi * sizeof(SequenceGroup)
-			ret
-		}
-	}
-
-	__declspec(naked) void patchSetSourceKeyFrames1() {
-		__asm {
-			mov eax, [ebp + 4]		// eax = sequenceGroup.upper
-		}
-	}
-	const size_t patchSetSourceKeyFrames1_size = 0x3;
-
-	__declspec(naked) void patchSetSourceKeyFrames2() {
-		__asm {
-			nop
-			nop
-			nop
-			mov ecx, [ebp + 8]		// ecx = sequenceGroup.leftArm
-		}
-	}
-	const size_t patchSetSourceKeyFrames2_size = 0x6;
 
 	const BYTE patchLinkAnimSequences1[] = {
 		0x74, 0x0B		// jmp short
@@ -968,22 +1083,6 @@ namespace TES3 {
 			ret
 		}
 	}
-
-	__declspec(naked) NI::Sequence* calcRootMovement_getLowerSequence() {
-		__asm {
-			mov ecx, [esi + CUSTOM_SOURCES_OFFSET]	// ecx = esi->customSources.begin
-			lea eax, [eax + eax*2]
-			mov ecx, [ecx + eax*4]	// ecx = (ecx + eax * sizeof(SequenceGroup))->lower
-			ret
-		}
-	}
-
-	__declspec(naked) void patchCalcRootMovement() {
-		__asm {
-			test ecx, ecx
-		}
-	}
-	const size_t patchCalcRootMovement_size = 0x2;
 
 	__declspec(naked) NI::Sequence* setSequencePlayback_getSequence() {
 		__asm {
@@ -1039,22 +1138,8 @@ namespace TES3 {
 	const size_t patchSetAnimationStateDirect_size = 3;
 
 	const auto NI_Sequence_ctor = reinterpret_cast<NI::Sequence* (__thiscall*)(NI::Sequence*, const char*, unsigned int, unsigned int)>(0x70F470);
-	const auto TES3_animationSequenceNames = reinterpret_cast<const char**>(0x7889CC);
 	NI::Sequence* __fastcall splitBodySectionSequences_newSequence(AnimationData* _this, DWORD _EDX_, NI::Sequence* seq, int bodySection, int sourceIndex) {
-		// Sequences require unique names, or their controllers will silently fail to activate.
-		if (sourceIndex < VanillaSourceCount) {
-			// Vanilla naming.
-			auto name = TES3_animationSequenceNames[sourceIndex * BodySectionCount + bodySection];
-			return NI_Sequence_ctor(seq, name, 1, 1);
-		}
-		else {
-			// Custom naming.
-			auto kfData = _this->customAnimDefinitions.at(sourceIndex);
-			auto sectionName = TES3_animationSequenceNames[bodySection] + 0xD;
-			char buffer[240];
-			std::snprintf(buffer, sizeof(buffer), "%s (%s)", kfData->filename, sectionName);
-			return NI_Sequence_ctor(seq, buffer, 1, 1);
-		}
+		return NI_Sequence_ctor(seq, _this->getSequenceName(sourceIndex, bodySection).c_str(), 1, 1);
 	}
 
 	__declspec(naked) NI::Sequence* patchSplitBodySectionSequences() {
@@ -1134,6 +1219,15 @@ namespace TES3 {
 	// Patch: Allow changing cast animation speed. Custom speed is read and applied on initial cast.
 	//
 
+	static_assert(int(AnimGroupID::SwimWalkForward) == 0x2B);
+	static_assert(int(AnimGroupID::Jump2w) == 0x7F);
+	static_assert(int(AnimGroupID::SpellCast) == 0x80);
+	static_assert(int(AnimGroupID::Attack1) == 0x83);
+	static_assert(int(AnimGroupID::WeaponTwoWide) == 0x8F);
+	static_assert(offsetof(AnimationDataVanilla, deltaTime) == 0x64);
+	static_assert(offsetof(AnimationDataVanilla, movementSpeed) == 0x4D8);
+	static_assert(offsetof(AnimationDataVanilla, weaponSpeed) == 0x4DC);
+
 #pragma warning(push)
 #pragma warning(disable: 4102)
 	__declspec(naked) bool patchApplyAnimationSpeed() {
@@ -1173,7 +1267,9 @@ namespace TES3 {
 	}
 
 	float __fastcall updateWorldDataBeforeScale(TES3::Reference* reference) {
-		if (reference->getAttachedAnimationData()) {
+		// Match vanilla calcRootMovement pre-scale update condition.
+		const auto animData = reference->getAttachedAnimationData();
+		if (animData && animData->movementRootNode && animData->manager) {
 			reference->sceneNode->update();
 		}
 		return reference->getScale();
@@ -1257,18 +1353,9 @@ namespace TES3 {
 		genCallEnforced(0x4E6B4B, 0x46BA30, *reinterpret_cast<DWORD*>(&AnimationDataExtended_setSourceKeyframes));
 		genCallEnforced(0x4E6BA0, 0x46BA30, *reinterpret_cast<DWORD*>(&AnimationDataExtended_setSourceKeyframes));
 
-		// Patch the split of a biped's sequence into body sections.
-		auto AnimationDataExtended_linkAnimationSequenceToBones = &AnimationData::linkAnimationSequenceToBones;
-		genCallEnforced(0x46BA90, 0x46BB50, *reinterpret_cast<DWORD*>(&AnimationDataExtended_linkAnimationSequenceToBones));
-
 		// Patch every keyframeSources access.
 		genCallUnprotected(0x46B979, reinterpret_cast<DWORD>(addData_getLowerGroup), 0x9);
 		writePatchCodeUnprotected(0x46B982, reinterpret_cast<BYTE*>(patchAddData), patchAddData_size);
-
-		genCallUnprotected(0x46BA50, reinterpret_cast<DWORD>(setSourceKeyFrames_getSequenceGroup), 0xA);
-		genNOPUnprotected(0x46BAAE, 0xA);
-		writePatchCodeUnprotected(0x46BAB8, reinterpret_cast<BYTE*>(patchSetSourceKeyFrames1), patchSetSourceKeyFrames1_size);
-		writePatchCodeUnprotected(0x46BAC1, reinterpret_cast<BYTE*>(patchSetSourceKeyFrames2), patchSetSourceKeyFrames2_size);
 
 		writeBytesUnprotected(0x46BCF2, patchLinkAnimSequences1, patchLinkAnimSequences1_size);
 		writePatchCodeUnprotected(0x46BCFC, reinterpret_cast<BYTE*>(patchLinkAnimSequences2), patchLinkAnimSequences2_size);
@@ -1277,13 +1364,6 @@ namespace TES3 {
 		genCallUnprotected(0x46CA33, reinterpret_cast<DWORD>(update_getLeftArmSequence), 0xA);
 		genCallUnprotected(0x46E68A, reinterpret_cast<DWORD>(update_getUpperSequence), 0xA);
 		genCallUnprotected(0x46E6B2, reinterpret_cast<DWORD>(update_getLeftArmSequence), 0xA);
-
-		genCallUnprotected(0x46FDCB, reinterpret_cast<DWORD>(calcRootMovement_getLowerSequence), 0xA);
-		writePatchCodeUnprotected(0x46FDD3, reinterpret_cast<BYTE*>(patchCalcRootMovement), patchCalcRootMovement_size);
-		genCallUnprotected(0x46FEAE, reinterpret_cast<DWORD>(calcRootMovement_getLowerSequence), 0x9);
-		genCallUnprotected(0x4700C0, reinterpret_cast<DWORD>(calcRootMovement_getLowerSequence), 0x9);
-		genNOPUnprotected(0x470105, 0x3);
-		genCallUnprotected(0x47010B, reinterpret_cast<DWORD>(calcRootMovement_getLowerSequence), 0x6);
 
 		genCallUnprotected(0x470E22, reinterpret_cast<DWORD>(setSequencePlayback_getSequence), 0xB);
 		genCallUnprotected(0x470E61, reinterpret_cast<DWORD>(setSequencePlayback_getSequence), 0xB);
@@ -1300,7 +1380,7 @@ namespace TES3 {
 		writePatchCodeUnprotected(0x471A9F, reinterpret_cast<BYTE*>(patchSetAnimationStateDirect), patchSetAnimationStateDirect_size);
 		genCallUnprotected(0x471AA2, reinterpret_cast<DWORD>(setAnimationStateDirect_getSequence), 0x8);
 
-		// This ensures that the first update of world data of NiBSParticleNode happens pre-scale, same as vanilla.
+		// Pre-scale world data update previously performed inside calcRootMovement.
 		genCallUnprotected(0x4E8331, reinterpret_cast<DWORD>(&updateWorldDataBeforeScale), 0x6);
 
 		// Patch sequence cloning to avoid out of bounds read + SequenceManager requires unique sequence names.
