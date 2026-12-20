@@ -56,6 +56,7 @@
 #include "NIFlipController.h"
 #include "NILinesData.h"
 #include "NIParticles.h"
+#include "NIParticleModifier.h"
 #include "NIParticleSystemController.h"
 #include "NIPick.h"
 #include "NIPointLight.h"
@@ -2984,6 +2985,23 @@ namespace mwse::patch {
 		overrideVirtualTableEnforced(0x74F418, 0x10, 0x6D7100, *reinterpret_cast<DWORD*>(&CollisionSwitch_linkObject));
 		overrideVirtualTableEnforced(0x74F418, 0x88, 0x6D6E10, *reinterpret_cast<DWORD*>(&CollisionSwitch_findIntersectons));
 
+		// Patch: Fix spherical NiParticleBomb origin divide-by-zero, swept particle collisions, and death-spawning cone/timing.
+		// Our addition: AddNewParticle adds no particle past the vertex count of the particle data and returns nullptr.
+		// UpdateParticles (0x709A79) passes that result to ParticleUpdate, which then does nothing. SpawnParticles
+		// (0x70A224) does not use the result.
+		auto ParticleBomb_update = &NI::ParticleBomb::update;
+		overrideVirtualTableEnforced(NI::VirtualTableAddress::NiParticleBomb, offsetof(NI::ParticleModifier_vTable, update), SE_NI_PARTICLEBOMB_FNADDR_UPDATE, *reinterpret_cast<DWORD*>(&ParticleBomb_update));
+
+		auto ParticleSystemController_particleUpdate = &NI::ParticleSystemController::particleUpdate;
+		genCallEnforced(0x709806, SE_NI_PARTICLESYSTEMCONTROLLER_FNADDR_PARTICLEUPDATE, *reinterpret_cast<DWORD*>(&ParticleSystemController_particleUpdate));
+		genCallEnforced(0x709A79, SE_NI_PARTICLESYSTEMCONTROLLER_FNADDR_PARTICLEUPDATE, *reinterpret_cast<DWORD*>(&ParticleSystemController_particleUpdate));
+
+		auto ParticleSystemController_addNewParticle = &NI::ParticleSystemController::addNewParticle;
+		overrideVirtualTableEnforced(NI::VirtualTableAddress::NiParticleSystemController, offsetof(NI::ParticleSystemController_vTable, addNewParticle), SE_NI_PARTICLESYSTEMCONTROLLER_FNADDR_ADDNEWPARTICLE, *reinterpret_cast<DWORD*>(&ParticleSystemController_addNewParticle));
+
+		auto BSPArrayController_addNewParticle = &NI::BSPArrayController::addNewParticle;
+		overrideVirtualTableEnforced(NI::VirtualTableAddress::NiBSPArrayController, offsetof(NI::ParticleSystemController_vTable, addNewParticle), SE_NI_BSPARRAYCONTROLLER_FNADDR_ADDNEWPARTICLE, *reinterpret_cast<DWORD*>(&BSPArrayController_addNewParticle));
+
 		// Patch: Improve error reporting by including the source mod next to object IDs in load error messages.
 		// In Cell::loadReference:
 		const BYTE patchImprovedErrorIDArgs0[] = { 0x8B, 0xCE };
@@ -3676,15 +3694,8 @@ namespace mwse::patch {
 		auto NiBSPArrayController_createClone = &NI::BSPArrayController::createClone;
 		se::memory::overrideVirtualTableEnforced(NI::VirtualTableAddress::NiBSPArrayController, offsetof(NI::Object_vTable, createClone), DWORD(NI::BSPArrayController::_createClone), *reinterpret_cast<DWORD*>(&NiBSPArrayController_createClone));
 
-		// Patch: Add no particle past the vertex count of the particle data.
-		// The callers of AddNewParticle: UpdateParticles (0x709A6F), which updates the new particle at 0x709A79, and
-		// SpawnParticles (0x70A224), which does not use it.
-		auto NiParticleSystemController_addNewParticle = &NI::ParticleSystemController::addNewParticle;
-		se::memory::overrideVirtualTableEnforced(NI::VirtualTableAddress::NiParticleSystemController, offsetof(NI::ParticleSystemController_vTable, addNewParticle), DWORD(NI::ParticleSystemController::_addNewParticle), *reinterpret_cast<DWORD*>(&NiParticleSystemController_addNewParticle));
-		auto NiBSPArrayController_addNewParticle = &NI::BSPArrayController::addNewParticle;
-		se::memory::overrideVirtualTableEnforced(NI::VirtualTableAddress::NiBSPArrayController, offsetof(NI::ParticleSystemController_vTable, addNewParticle), DWORD(NI::BSPArrayController::_addNewParticle), *reinterpret_cast<DWORD*>(&NiBSPArrayController_addNewParticle));
-		auto NiParticleSystemController_updateParticle = &NI::ParticleSystemController::updateParticle;
-		genCallEnforced(0x709A79, DWORD(NI::ParticleSystemController::_particleUpdate), *reinterpret_cast<DWORD*>(&NiParticleSystemController_updateParticle));
+		// The guard that adds no particle past the vertex count of the particle data is in the AddNewParticle and
+		// ParticleUpdate hooks of installPatches (MWSE PR #775).
 
 		// Patch: Allow global audio.
 		if (Configuration::UseGlobalAudio) {

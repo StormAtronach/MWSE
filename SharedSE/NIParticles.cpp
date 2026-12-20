@@ -122,6 +122,10 @@ namespace NI {
 #endif
 	}
 
+	void ParticlesData::setActiveParticleCount(unsigned short count) {
+		vTable.asParticlesData->setActiveParticleCount(this, count);
+	}
+
 	std::span<float> ParticlesData::getSizes() {
 		if (sizes) {
 			return std::span(sizes, vertexCount);
@@ -144,14 +148,6 @@ namespace NI {
 	void ParticlesData::replaceSizes(float* _sizes) {
 #if defined(SE_NI_PARTICLESDATA_FNADDR_REPLACESIZES) && SE_NI_PARTICLESDATA_FNADDR_REPLACESIZES > 0
 		_replaceSizes(this, _sizes);
-#else
-		throw not_implemented_exception();
-#endif
-	}
-
-	void ParticlesData::setActiveParticleCount(unsigned short count) {
-#if defined(SE_NI_PARTICLESDATA_FNADDR_SETACTIVEPARTICLECOUNT) && SE_NI_PARTICLESDATA_FNADDR_SETACTIVEPARTICLECOUNT > 0
-		_setActiveParticleCount(this, count);
 #else
 		throw not_implemented_exception();
 #endif
