@@ -88,7 +88,7 @@ namespace TES3 {
 		return TES3_MobilePlayer_getSkillProgressRequirement(this, skillId);
 	}
 
-	const auto TES3_MobilePlayer_progressSkillLevelIfRequirementsMet = reinterpret_cast<float(__thiscall*)(const MobilePlayer*, int)>(0x56BBE0);
+	const auto TES3_MobilePlayer_progressSkillLevelIfRequirementsMet = reinterpret_cast<void(__thiscall*)(const MobilePlayer*, int)>(0x56BBE0);
 	void MobilePlayer::progressSkillLevelIfRequirementsMet(int skillId) {
 		TES3_MobilePlayer_progressSkillLevelIfRequirementsMet(this, skillId);
 	}

@@ -28,32 +28,32 @@ namespace TES3 {
 		return TES3_Statistic_getNormalized(this);
 	}
 
-	const auto TES3_Statistic_modBaseWithCaps = reinterpret_cast<float(__thiscall*)(Statistic*, float, bool, bool)>(0x401100);
+	const auto TES3_Statistic_modBaseWithCaps = reinterpret_cast<void(__thiscall*)(Statistic*, float, bool, bool)>(0x401100);
 	void Statistic::modBaseCapped(float delta, bool capAt0, bool capAt100) {
 		TES3_Statistic_modBaseWithCaps(this, delta, capAt0, capAt100);
 	}
 
-	const auto TES3_Statistic_modCurrentWithCaps = reinterpret_cast<float(__thiscall*)(Statistic*, float, bool, bool, bool)>(0x401150);
+	const auto TES3_Statistic_modCurrentWithCaps = reinterpret_cast<void(__thiscall*)(Statistic*, float, bool, bool, bool)>(0x401150);
 	void Statistic::modCurrentCapped(float delta, bool capAt0, bool capAtBase, bool capAt100) {
 		TES3_Statistic_modCurrentWithCaps(this, delta, capAt0, capAtBase, capAt100);
 	}
 
-	const auto TES3_Statistic_setBase = reinterpret_cast<float(__thiscall*)(Statistic*, float)>(0x401240);
+	const auto TES3_Statistic_setBase = reinterpret_cast<void(__thiscall*)(Statistic*, float)>(0x401240);
 	void Statistic::setBase(float value) {
 		TES3_Statistic_setBase(this, value);
 	}
 
-	const auto TES3_Statistic_setBaseAndCurrent = reinterpret_cast<float(__thiscall*)(Statistic*, float)>(0x401290);
+	const auto TES3_Statistic_setBaseAndCurrent = reinterpret_cast<void(__thiscall*)(Statistic*, float)>(0x401290);
 	void Statistic::setBaseAndCurrent(float value) {
 		TES3_Statistic_setBaseAndCurrent(this, value);
 	}
 
-	const auto TES3_Statistic_setBaseToCurrent = reinterpret_cast<float(__thiscall*)(Statistic*)>(0x4012A0);
+	const auto TES3_Statistic_setBaseToCurrent = reinterpret_cast<void(__thiscall*)(Statistic*)>(0x4012A0);
 	void Statistic::setBaseToCurrent() {
 		TES3_Statistic_setBaseToCurrent(this);
 	}
 
-	const auto TES3_Statistic_setCurrentCapped = reinterpret_cast<float(__thiscall*)(Statistic*, float, bool)>(0x401250);
+	const auto TES3_Statistic_setCurrentCapped = reinterpret_cast<void(__thiscall*)(Statistic*, float, bool)>(0x401250);
 	void Statistic::setCurrentCapped(float value, bool applyCaps) {
 		TES3_Statistic_setCurrentCapped(this, value, applyCaps);
 	}

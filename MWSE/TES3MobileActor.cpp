@@ -782,7 +782,7 @@ namespace TES3 {
 		return adjustedDamage;
 	}
 
-	const auto TES3_MobileActor_applyJumpFatigueCost = reinterpret_cast<float(__thiscall*)(const MobileActor*)>(0x527A60);
+	const auto TES3_MobileActor_applyJumpFatigueCost = reinterpret_cast<void(__thiscall*)(const MobileActor*)>(0x527A60);
 	void MobileActor::applyJumpFatigueCost() const {
 		TES3_MobileActor_applyJumpFatigueCost(this);
 	}
