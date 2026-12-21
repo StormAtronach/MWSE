@@ -18,6 +18,7 @@ namespace mwse {
 	bool Configuration::ReplaceDialogueFiltering = true;
 	bool Configuration::EnableLuaErrorNotifications = false;
 	bool Configuration::UseSkinnedAccurateActivationRaytests = true;
+	bool Configuration::UsePhysicsOptimizations = true;
 	bool Configuration::SuppressUselessWarnings = true;
 	bool Configuration::BufferExitWarnings = true;
 	bool Configuration::SkipTeardownAtExit = false;
@@ -77,6 +78,7 @@ namespace mwse {
 		DECLARE_CONFIG(ReplaceDialogueFiltering)
 		DECLARE_CONFIG(EnableLuaErrorNotifications)
 		DECLARE_CONFIG(UseSkinnedAccurateActivationRaytests)
+		DECLARE_CONFIG(UsePhysicsOptimizations)
 		DECLARE_CONFIG(SuppressUselessWarnings)
 		DECLARE_CONFIG(BufferExitWarnings)
 		DECLARE_CONFIG(SkipTeardownAtExit)
