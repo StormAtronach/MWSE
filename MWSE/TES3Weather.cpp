@@ -27,6 +27,8 @@
 
 #include "RngUtil.h"
 
+#include <cmath>
+
 namespace TES3 {
 	//
 	// Weather
@@ -486,9 +488,17 @@ namespace TES3 {
 	}
 
 	float Weather::calculateNextWindSpeed(float windSpeed, float windJitterScalar, const NI::Point3& previousVelocity) {
+		// A speed or a jitter from Lua that is not a number would make the wind NaN, and with it each drop's place and tilt.
+		if (!std::isfinite(windSpeed)) {
+			windSpeed = 0.0f;
+		}
+		if (!std::isfinite(windJitterScalar)) {
+			windJitterScalar = 0.0f;
+		}
+
 		const auto cappedScaledWindSpeed = std::min(windSpeed * 8.0f, 70.0f);
 		auto nextWindSpeed = previousVelocity == NI::Point3::ZEROES ? cappedScaledWindSpeed : previousVelocity.length();
-		if (nextWindSpeed == 0.0f) {
+		if (nextWindSpeed == 0.0f || !std::isfinite(nextWindSpeed)) {
 			nextWindSpeed = cappedScaledWindSpeed;
 		}
 
@@ -500,14 +510,15 @@ namespace TES3 {
 		return nextWindSpeed;
 	}
 
-	void Weather::updateCloudWind() {
+	// Vanilla rain and thunder take half the jitter of the other weathers (0x44AB50, 0x44C760): they pass 0.5.
+	float Weather::updateWind(float jitterScale) {
 		if (!controller) {
-			return;
+			return 0.0f;
 		}
 
 		const auto isCurrentWeather = controller->currentWeather == this;
 		auto& velocity = isCurrentWeather ? controller->windVelocityCurrWeather : controller->windVelocityNextWeather;
-		const auto nextWindSpeed = calculateNextWindSpeed(windSpeed, getWindJitter(), velocity);
+		const auto nextWindSpeed = calculateNextWindSpeed(windSpeed, getWindJitter() * jitterScale, velocity);
 
 		NI::Matrix33 cloudRotation;
 		cloudRotation.toRotation(0.0f, 0.0f, 0.0f, 1.0f);
@@ -519,6 +530,20 @@ namespace TES3 {
 		}
 
 		velocity = { 0.0f, nextWindSpeed, 0.0f };
+		return nextWindSpeed;
+	}
+
+	void Weather::updateCloudWind() {
+		updateWind(1.0f);
+	}
+
+	// The tilt of each raindrop and snowflake: the particle updates (0x451D60, 0x4525D0) turn the drop by this angle
+	// about this axis, through lerpE0 and lerpE4. The engine's constructors leave both unset, and vanilla rain, thunder
+	// and snow write them each frame from the wind they just made: rain and thunder lean by -atan(0.02 wind), snow by
+	// +atan(0.02 wind). The wind is at most 140 (twice the cap of 70), so the lean is at most about 70 degrees.
+	void Weather::setPrecipitationTilt(float nextWindSpeed, float direction) {
+		unknown_0xE4 = { 1.0f, 0.0f, 0.0f };
+		unknown_0xE0 = direction * std::atan(std::fabs(nextWindSpeed) * 0.02f);
 	}
 
 	void Weather::updateAmbientSound(float transitionScalar) {

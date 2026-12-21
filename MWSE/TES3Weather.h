@@ -112,7 +112,9 @@ namespace TES3 {
 		bool getSupportsBlizzard() const;
 		float getWindJitter() const;
 		static float calculateNextWindSpeed(float windSpeed, float windJitterScalar, const NI::Point3& previousVelocity);
+		float updateWind(float jitterScale);
 		void updateCloudWind();
+		void setPrecipitationTilt(float nextWindSpeed, float direction);
 		void updateAmbientSound(float transitionScalar);
 		void updateAmbientSound_lua();
 		void playSound(Sound* sound) const;

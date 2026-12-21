@@ -14,7 +14,7 @@ namespace TES3 {
 			return;
 		}
 
-		updateCloudWind();
+		setPrecipitationTilt(updateWind(0.5f), -1.0f);
 		updateAmbientSound(transitionScalar);
 
 		const auto rainBlend = getPrecipitationBlend(1, transitionScalar);
