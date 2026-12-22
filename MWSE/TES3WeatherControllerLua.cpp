@@ -101,7 +101,17 @@ namespace mwse::lua {
 			usertypeDefinition["underwaterNightFog"] = &TES3::WeatherController::underwaterNightFog;
 			usertypeDefinition["underwaterSunriseFog"] = &TES3::WeatherController::underwaterSunriseFog;
 			usertypeDefinition["underwaterSunsetFog"] = &TES3::WeatherController::underwaterSunsetFog;
-			usertypeDefinition["weathers"] = sol::readonly_property(&TES3::WeatherController::getWeathers);
+			// A table of the weathers that exist. The array has empty slots for custom weathers, and ipairs goes over the empty slots of an array.
+			usertypeDefinition["weathers"] = sol::readonly_property([](const TES3::WeatherController& self, sol::this_state ts) {
+				sol::state_view state = ts;
+				auto weathers = state.create_table(TES3::VANILLA_MAX_WEATHER_COUNT);
+				for (auto id = 0; id < TES3::MAX_WEATHER_COUNT; ++id) {
+					if (self.arrayWeathers[id]) {
+						weathers[id + 1] = self.arrayWeathers[id];
+					}
+				}
+				return weathers;
+			});
 			usertypeDefinition["windVelocityCurrWeather"] = &TES3::WeatherController::windVelocityCurrWeather;
 			usertypeDefinition["windVelocityNextWeather"] = &TES3::WeatherController::windVelocityNextWeather;
 

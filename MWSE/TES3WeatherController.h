@@ -219,7 +219,6 @@ namespace TES3 {
 		int getCurrentWeatherSpoofedIndex() const;
 		int getNextWeatherIndex() const;
 
-		std::reference_wrapper<Weather* [MAX_WEATHER_COUNT]> getWeathers();
 		Weather* getWeather(int weatherId) const;
 		WeatherClear* getWeatherClear() const;
 		WeatherCloudy* getWeatherCloudy() const;

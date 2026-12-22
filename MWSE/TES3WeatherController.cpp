@@ -567,10 +567,6 @@ namespace TES3 {
 		return nextWeather ? nextWeather->index : WEATHER_ID_INVALID;
 	}
 
-	std::reference_wrapper<Weather* [MAX_WEATHER_COUNT]> WeatherController::getWeathers() {
-		return std::ref(arrayWeathers);
-	}
-
 	Weather* WeatherController::getWeather(int weatherId) const {
 		if (weatherId < WeatherType::MINIMUM || weatherId > WeatherType::MAXIMUM) {
 			return nullptr;
