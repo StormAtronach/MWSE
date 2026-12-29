@@ -999,6 +999,16 @@ namespace TES3 {
 
 	const auto TES3_NonDynamicData_deleteObject = reinterpret_cast<void(__thiscall*)(NonDynamicData*, BaseObject*)>(0x4B8B20);
 	void NonDynamicData::deleteObject(BaseObject* object) {
+		// The engine's function takes the object out of the list of all objects, but spells are in a list of their own.
+		if (object && object->objectType == ObjectType::Spell) {
+			auto spell = static_cast<Spell*>(object);
+			auto id = spell->getObjectID();
+			allObjectsById->map->eraseKey(id);
+			spellsList->erase_value(spell);
+			spell->owningCollection.asSpellList = nullptr;
+			return;
+		}
+
 		TES3_NonDynamicData_deleteObject(this, object);
 	}
 
