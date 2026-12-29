@@ -18,6 +18,7 @@ namespace mwse {
 		static void trackReferenceForLookup(TES3::Reference* reference);
 		static void untrackReferenceForLookup(TES3::Reference* reference);
 		static void rekeyReference(TES3::Reference* reference, const TES3::PhysicalObject* previousLookupKey);
+		static void untrackDeletedReference(TES3::Reference* reference, const TES3::PhysicalObject* previousLookupKey);
 		static void markReferencesLookupDirty(const TES3::PhysicalObject* object);
 		static bool validate();
 

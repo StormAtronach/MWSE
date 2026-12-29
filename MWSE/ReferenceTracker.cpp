@@ -312,6 +312,13 @@ namespace mwse {
 		}
 	}
 
+	// The engine clears the object of the reference before it deletes it, so the destructor found no key and left the entry under the old one.
+	// The reference is only compared, never read.
+	void ReferenceTracker::untrackDeletedReference(TES3::Reference* reference, const TES3::PhysicalObject* previousLookupKey) {
+		Lock lock;
+		removeReferenceFromLookupImpl(reference, previousLookupKey);
+	}
+
 	void ReferenceTracker::rekeyReference(TES3::Reference* reference, const TES3::PhysicalObject* previousLookupKey) {
 		Lock lock;
 		if (reference == nullptr) {

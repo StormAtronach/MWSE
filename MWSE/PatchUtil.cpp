@@ -2367,6 +2367,12 @@ namespace mwse::patch {
 	static bool __cdecl PatchCellLoadReference(TES3::Reference* reference, TES3::GameFile* gameFile, bool mustBePersistent, bool insertNew, TES3::Cell* cell) {
 		const auto previousLookupKey = ReferenceTracker::getLookupKey(reference);
 		const auto result = TES3_Cell_static_loadReference(reference, gameFile, mustBePersistent, insertNew, cell);
+		if (!result) {
+			// The object of the reference is missing, so the engine has deleted the reference.
+			ReferenceTracker::untrackDeletedReference(reference, previousLookupKey);
+			return false;
+		}
+
 		if (
 			cell
 			&& reference->baseObject
