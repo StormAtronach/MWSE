@@ -55,7 +55,9 @@ namespace NI {
 		}
 	};
 
-	static std::unordered_map<const TriBasedGeometryData*, CandidateCacheEntry> candidateCache;
+	// Never destroyed. When the game quits, the Lua state closes after the static objects of this
+	// file are gone, and the meshes that it still holds look for their entry here (dtor).
+	static auto& candidateCache = *new std::unordered_map<const TriBasedGeometryData*, CandidateCacheEntry>();
 	static size_t candidateBuildCount = 0;
 	static size_t candidateEvictionCount = 0;
 
