@@ -2739,11 +2739,20 @@ namespace mwse::patch {
 		auto UVController_clone = &NI::UVController::copy;
 		genCallEnforced(0x722317, 0x722330, *reinterpret_cast<DWORD*>(&UVController_clone));
 
-		// Patch: Fix the frame limiter waiting on every second frame only. The frame time is read again after the sleep.
+		// Patch: Ask for the 1 ms system timer. Without it each Sleep of the game can take 10 ms or more. Only the music player asks for it otherwise.
+		timeBeginPeriod(1);
+
+		// Patch: Fix the frame limiter waiting on every second frame only, and overshooting its limit. The function also runs when less than
+		// a millisecond is left, measures the time left itself, and reads the frame time again after the wait.
 		{
-			constexpr BYTE callSleep[] = { 0xFF, 0x15, 0xCC, 0x62, 0x74, 0x00 }; // call [_sleep]
-			if (memcmp(reinterpret_cast<const void*>(0x4536E6), callSleep, sizeof(callSleep)) == 0) {
-				genCallUnprotected(0x4536E6, reinterpret_cast<DWORD>(&TES3::WorldController::sleepForFrameLimit), sizeof(callSleep));
+			constexpr BYTE limiter[] = {
+				0x7E, 0x0A, // jle 0x4536EF
+				0x50, // push eax
+				0xFF, 0x15, 0xCC, 0x62, 0x74, 0x00 // call [_sleep]
+			};
+			if (memcmp(reinterpret_cast<const void*>(0x4536E3), limiter, sizeof(limiter)) == 0) {
+				genNOPUnprotected(0x4536E3, 0x2);
+				genCallUnprotected(0x4536E6, reinterpret_cast<DWORD>(&TES3::WorldController::sleepForFrameLimit), 0x6);
 			}
 			else {
 				log::getLog() << "[MWSE] The frame limiter fix is not installed: the code at 0x4536E6 is not the expected call to _sleep. Another module changed it." << std::endl;

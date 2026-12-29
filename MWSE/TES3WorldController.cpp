@@ -944,12 +944,44 @@ namespace TES3 {
 		}
 	}
 
-	const auto TES3_sleep = reinterpret_cast<void(__cdecl**)(unsigned long)>(0x7462CC);
 	// The clock that updateDeltaTime reads at 0x453636, through that call's operand.
 	const auto TES3_WorldController_frameClock = reinterpret_cast<DWORD(__stdcall***)()>(0x453638);
-	void __cdecl WorldController::sleepForFrameLimit(unsigned long milliseconds) {
-		(*TES3_sleep)(milliseconds);
-		get()->systemTimeMillis = (**TES3_WorldController_frameClock)();
+	void __cdecl WorldController::sleepForFrameLimit(int) {
+		// The engine's argument is in whole milliseconds, which is too coarse for a high limit. The time left is measured here instead.
+		using Clock = std::chrono::steady_clock;
+		// The timer wakes up to about half a millisecond late, so it is set that much early.
+		constexpr auto early = std::chrono::microseconds(500);
+
+		static const auto timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+		static Clock::time_point lastFrame;
+
+		const auto worldController = get();
+		if (worldController->maxFPS > 0.0f) {
+			const auto target = lastFrame + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / worldController->maxFPS));
+			const auto left = target - Clock::now();
+			if (left > Clock::duration::zero()) {
+				const auto leftMillis = DWORD(std::chrono::duration_cast<std::chrono::milliseconds>(left).count());
+				if (timer == NULL) {
+					// Windows before 10 1803 has no timer of high resolution.
+					Sleep(leftMillis);
+				}
+				else if (left > early) {
+					// In units of 100 ns. A negative time is relative.
+					LARGE_INTEGER due = {};
+					due.QuadPart = -(std::chrono::duration_cast<std::chrono::nanoseconds>(left - early).count() / 100);
+					if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+						WaitForSingleObject(timer, leftMillis + 1);
+					}
+				}
+
+				while (Clock::now() < target) {
+					YieldProcessor();
+				}
+
+				worldController->systemTimeMillis = (**TES3_WorldController_frameClock)();
+			}
+		}
+		lastFrame = Clock::now();
 	}
 
 	bool WorldController::isChargenStarted() const {
