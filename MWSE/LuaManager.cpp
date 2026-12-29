@@ -3857,7 +3857,9 @@ namespace mwse::lua {
 				// Get our lua table, and replace it with our new table.
 				const auto stateHandle = LuaManager::getInstance().getThreadSafeStateHandle();
 				auto& state = stateHandle.getState();
-				auto itemData = saveLoadReferenceMap[GetCurrentThreadId()]->getAttachedItemData();
+				// If the object of the reference is missing, the engine has deleted the reference by now and only skips its remaining data.
+				const auto reference = saveLoadReferenceMap[GetCurrentThreadId()];
+				auto itemData = reference ? reference->getAttachedItemData() : nullptr;
 				if (itemData) {
 					if (itemData->luaData == nullptr) {
 						itemData->setLuaDataTable(fnDecodeFromSave(buffer));
