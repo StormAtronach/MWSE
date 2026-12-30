@@ -1214,6 +1214,21 @@ namespace mwse::patch {
 	}
 
 	//
+	// Patch: Fix crash when a script looks up a worn item on an actor that has no body parts.
+	//
+	// Unloading a cell deletes the scene graph and the body parts of its actors, but keeps their mobiles. The scripts of
+	// a disabled actor and of its inventory still run then. Both callers accept that the item has no active body part.
+	//
+
+	static TES3::BodyPartManager::ActiveBodyPart* __fastcall PatchGetActiveBodyPartForItemIfLoaded(TES3::BodyPartManager* bodyPartManager, DWORD _UNUSED_, TES3::Item* item) {
+		if (bodyPartManager == nullptr) {
+			return nullptr;
+		}
+
+		return bodyPartManager->getActiveBodyPartForItem(item);
+	}
+
+	//
 	// Patch: Guard against invalid light flicker/pulse updates, and make them independent of the frame rate.
 	//
 
@@ -3186,6 +3201,10 @@ namespace mwse::patch {
 		genCallEnforced(0x485E87, 0x4E5170, reinterpret_cast<DWORD>(PatchGetLightAttachmentIfItHasALight));
 		genCallEnforced(0x4D260C, 0x4E5170, reinterpret_cast<DWORD>(PatchGetLightAttachmentIfItHasALight));
 		genCallEnforced(0x5243D6, 0x4E5170, reinterpret_cast<DWORD>(PatchGetLightAttachmentIfItHasALight));
+
+		// Patch: Guard against looking up a worn item on an actor that has no body parts.
+		genCallEnforced(0x50ED02, 0x472DA0, reinterpret_cast<DWORD>(PatchGetActiveBodyPartForItemIfLoaded));
+		genCallEnforced(0x52C6D3, 0x472DA0, reinterpret_cast<DWORD>(PatchGetActiveBodyPartForItemIfLoaded));
 
 		// Patch: Guard against invalid light flicker/pulse updates, and make them independent of the frame rate.
 		genCallEnforced(0x49B75E, 0x4D33D0, reinterpret_cast<DWORD>(PatchEntityLightFlickerPulseUpdate));
