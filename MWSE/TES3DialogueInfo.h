@@ -94,6 +94,10 @@ namespace TES3 {
 
 		const char* getText() const;
 
+		// Loads the text as getText does, but from an open handle of the source mod.
+		// It returns nullptr when the record is not as expected. The caller must use getText then.
+		const char* loadTextFromFile(HANDLE file);
+
 		bool loadId();
 		void unloadId();
 

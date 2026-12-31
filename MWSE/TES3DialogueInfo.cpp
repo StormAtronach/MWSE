@@ -2,6 +2,7 @@
 
 #include "LuaManager.h"
 #include "LuaInfoFilterEvent.h"
+#include "LuaInfoGetTextEvent.h"
 
 #include "TES3Actor.h"
 #include "TES3Cell.h"
@@ -9,6 +10,7 @@
 #include "TES3DataHandler.h"
 #include "TES3DialogueFilterContext.h"
 #include "TES3Faction.h"
+#include "TES3GameFile.h"
 #include "TES3MobileCreature.h"
 #include "TES3MobilePlayer.h"
 #include "TES3NPC.h"
@@ -26,6 +28,45 @@ namespace TES3 {
 
 	const char* DialogueInfo::getText() const {
 		return TES3_DialogueInfo_getText(this);
+	}
+
+	const char* DialogueInfo::loadTextFromFile(HANDLE file) {
+		char record[0x1000 + 1];
+		OVERLAPPED position = {};
+		position.Offset = espFileOffset;
+		DWORD bytesRead = 0;
+		if (!ReadFile(file, record, sizeof(record) - 1, &bytesRead, &position) || bytesRead < sizeof(GameFile::Header)) {
+			return nullptr;
+		}
+
+		const auto header = reinterpret_cast<const GameFile::Header*>(record);
+		if (memcmp(header->tag, "INFO", sizeof(header->tag)) != 0) {
+			return nullptr;
+		}
+
+		// A text that does not end inside the buffer is left to the engine.
+		const auto remaining = bytesRead - sizeof(GameFile::Header);
+		const auto end = sizeof(GameFile::Header) + std::min<size_t>(header->size, remaining);
+		auto offset = sizeof(GameFile::Header);
+		while (offset + sizeof(GameFile::ChunkHeader) <= end) {
+			const auto chunk = reinterpret_cast<const GameFile::ChunkHeader*>(record + offset);
+			offset += sizeof(GameFile::ChunkHeader);
+			if (chunk->size > end - offset) {
+				return nullptr;
+			}
+
+			if (memcmp(chunk->tag, "NAME", sizeof(chunk->tag)) == 0) {
+				record[offset + chunk->size] = '\0';
+				setLastLoadedScript(nullptr);
+				setLastLoadedText(record + offset);
+				mwse::lua::event::InfoGetTextEvent::replaceText(this);
+				return getLastLoadedText();
+			}
+
+			offset += chunk->size;
+		}
+
+		return nullptr;
 	}
 
 	bool DialogueInfo::loadId() {

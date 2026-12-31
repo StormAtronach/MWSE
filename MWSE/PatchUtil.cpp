@@ -2574,6 +2574,65 @@ namespace mwse::patch {
 	}
 
 	//
+	// Patch: Open each plugin once while the engine makes the list of quests.
+	//
+	// DialogueInfo::getText opens the source mod of the info twice at each call. The constructor of the journal calls it
+	// for the quest name of each journal dialogue, and again for each new quest.
+	//
+
+	class QuestNameFiles {
+	public:
+		QuestNameFiles() {
+			active = this;
+		}
+
+		~QuestNameFiles() {
+			active = nullptr;
+			for (const auto& [mod, file] : files) {
+				if (file != INVALID_HANDLE_VALUE) {
+					CloseHandle(file);
+				}
+			}
+		}
+
+		HANDLE get(const TES3::GameFile* mod) {
+			const auto [entry, isNew] = files.try_emplace(mod, INVALID_HANDLE_VALUE);
+			if (isNew) {
+				const auto path = std::string(mod->path) + mod->filename;
+				entry->second = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+			}
+			return entry->second;
+		}
+
+		static inline QuestNameFiles* active = nullptr;
+
+	private:
+		std::unordered_map<const TES3::GameFile*, HANDLE> files;
+	};
+
+	const auto TES3_JournalController_ctor = reinterpret_cast<void* (__thiscall*)(void*)>(0x431FC0);
+	static void* __fastcall PatchCreateJournalController(void* journalController) {
+		QuestNameFiles files;
+		return TES3_JournalController_ctor(journalController);
+	}
+
+	static const char* __fastcall PatchGetQuestName(TES3::DialogueInfo* info) {
+		if (QuestNameFiles::active && info->sourceMod && info->espFileOffset) {
+			const auto file = QuestNameFiles::active->get(info->sourceMod);
+			const auto name = file != INVALID_HANDLE_VALUE ? info->loadTextFromFile(file) : nullptr;
+			if (name) {
+				return name;
+			}
+		}
+		return info->getText();
+	}
+
+	static const char* __fastcall PatchGetQuestNameAgain(const TES3::DialogueInfo* info) {
+		// PatchGetQuestName loaded the text of this info just before.
+		return TES3::DialogueInfo::getLastLoadedText();
+	}
+
+	//
 	// Install all the patches.
 	//
 
@@ -2961,6 +3020,13 @@ namespace mwse::patch {
 		// Patch: Slight journal update optimization.
 		writePatchCodeUnprotected(0x4B2FD7, (BYTE*)&PatchSwapJournalUpdateCheckForSpeakerOrder, PatchSwapJournalUpdateCheckForSpeakerOrder_size);
 		genCallUnprotected(0x4B2FD7 + 0xD, 0x4B1B80);
+
+		// Patch: Open each plugin once while the engine makes the list of quests.
+		genCallEnforced(0x4BB87B, 0x431FC0, reinterpret_cast<DWORD>(PatchCreateJournalController));
+		genCallEnforced(0x4C0275, 0x431FC0, reinterpret_cast<DWORD>(PatchCreateJournalController));
+		genCallEnforced(0x4C6599, 0x431FC0, reinterpret_cast<DWORD>(PatchCreateJournalController));
+		genCallEnforced(0x43204F, 0x4B1B80, reinterpret_cast<DWORD>(PatchGetQuestName));
+		genCallEnforced(0x4320C4, 0x4B1B80, reinterpret_cast<DWORD>(PatchGetQuestNameAgain));
 
 		// Patch: Don't save VFX manager if there are no valid visual effects.
 		genCallEnforced(0x4BD149, 0x469CC0, reinterpret_cast<DWORD>(PatchSaveVisualEffects));

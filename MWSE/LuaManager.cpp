@@ -2970,17 +2970,8 @@ namespace mwse::lua {
 
 	bool __fastcall PatchGetDialogueInfoText_ReadFromFile(TES3::GameFile* gameFile, DWORD _UNUSUED_, char* dialogueTextBuffer, size_t size) {
 		// Allow the event to override the text.
-		if (mwse::lua::event::InfoGetTextEvent::getEventEnabled()) {
-			const auto stateHandle = mwse::lua::LuaManager::getInstance().getThreadSafeStateHandle();
-			sol::object eventResult = stateHandle.triggerEvent(new mwse::lua::event::InfoGetTextEvent(lastReadDialogueInfo));
-			if (eventResult.valid()) {
-				sol::table eventData = eventResult;
-				sol::object text = eventData["text"];
-				if (text.is<const char*>()) {
-					TES3::DialogueInfo::setLastLoadedText(text.as<const char*>());
-					return true;
-				}
-			}
+		if (mwse::lua::event::InfoGetTextEvent::replaceText(lastReadDialogueInfo)) {
+			return true;
 		}
 
 		return gameFile->readChunkData(dialogueTextBuffer, size);

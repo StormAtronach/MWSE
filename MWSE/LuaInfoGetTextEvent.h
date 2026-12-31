@@ -11,6 +11,9 @@ namespace mwse::lua::event {
 
 		static const char* getOriginalText(sol::table self);
 
+		// Triggers the event. Returns true when a mod replaced the text. It is the last loaded text then.
+		static bool replaceText(TES3::DialogueInfo* info);
+
 	protected:
 		TES3::DialogueInfo* m_DialogueInfo;
 	};

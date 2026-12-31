@@ -37,4 +37,25 @@ namespace mwse::lua::event {
 		setEventEnabled(true);
 		return text;
 	}
+
+	bool InfoGetTextEvent::replaceText(TES3::DialogueInfo* info) {
+		if (!getEventEnabled()) {
+			return false;
+		}
+
+		const auto stateHandle = LuaManager::getInstance().getThreadSafeStateHandle();
+		sol::object eventResult = stateHandle.triggerEvent(new InfoGetTextEvent(info));
+		if (!eventResult.valid()) {
+			return false;
+		}
+
+		sol::table eventData = eventResult;
+		sol::object text = eventData["text"];
+		if (!text.is<const char*>()) {
+			return false;
+		}
+
+		TES3::DialogueInfo::setLastLoadedText(text.as<const char*>());
+		return true;
+	}
 }
