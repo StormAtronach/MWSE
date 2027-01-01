@@ -2582,6 +2582,12 @@ namespace mwse::patch {
 		}
 	}
 
+	// A load, a door or a teleport always moves the geometry back. The cells that stayed loaded while the player was in an interior are not in the world then, and only this call of the engine puts their objects there.
+	static void __fastcall PatchOptimizeMapUpdates_WrapRestoreMapGeometryAtNewPlace(TES3::MapController* mapController) {
+		mapController->restoreMapGeometry();
+		sMapGeometryBorrowed = false;
+	}
+
 	//
 	// Patch: Optimize relighting of actors during cell transition.
 	// 
@@ -3733,9 +3739,8 @@ namespace mwse::patch {
 		for (const DWORD site : { 0x48553B, 0x486B7B, 0x486BF6, 0x486C8A, 0x486D06, 0x486D8A, 0x486DE9, 0x486E5F, 0x486EBE }) {
 			genCallEnforced(site, 0x41FEA0, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapRenderCellMapTile));
 		}
-		for (const DWORD site : { 0x486F0F, 0x485570 }) {
-			genCallEnforced(site, 0x421100, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapRestoreMapGeometry));
-		}
+		genCallEnforced(0x486F0F, 0x421100, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapRestoreMapGeometry));
+		genCallEnforced(0x485570, 0x421100, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapRestoreMapGeometryAtNewPlace));
 
 		// Patch: Optimize relighting of actors during cell transition.
 		auto DataHandler_relightExteriorCellsAfterCross = &TES3::DataHandler::relightExteriorCellsAfterCross;
