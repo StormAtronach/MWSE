@@ -143,8 +143,13 @@ namespace mwse::patch {
 			game->endProcessAtQuit();
 		}
 
-		// Try to clean up any obvious references.
-		mwse::lua::LuaManager::getInstance().cleanup();
+		// Try to clean up any obvious references. The background loader can still trigger events, so hold the Lua state.
+		// The lock is not in cleanup(), which also runs at the process detach: a thread that ended there can own it forever.
+		{
+			auto& luaManager = mwse::lua::LuaManager::getInstance();
+			const auto stateHandle = luaManager.getThreadSafeStateHandle();
+			luaManager.cleanup();
+		}
 
 		// Call overwritten code.
 		TES3_Game_Destructor(game);
