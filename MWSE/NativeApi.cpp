@@ -8,6 +8,7 @@
 #include "BuildDate.h"
 
 #include "NIAccumulator.h"
+#include "NIDX8TextureData.h"
 
 #include "TES3DataHandler.h"
 #include "TES3Game.h"
@@ -76,6 +77,11 @@ namespace mwse::native {
 	static const CallSites lightHelperSites({ 0x485DD8, 0x485E2D }, 0x4D32F0);
 	static const CallSites lightResetSites({ 0x485BD2, 0x4E49BA, 0x4E4B39, 0x4E94F7, 0x4EBA22, 0x4EBA60, 0x562523, 0x56BA3E }, 0x4D3360);
 
+	static const CallSites cameraDestroySites({ 0x6CC4F3 }, 0x6CC510);
+	static const CallSites renderedTextureDestroySites({ 0x6DC583 }, 0x6DC5A0);
+	static const CallSites loadingScreenClickSites({ 0x4589FA }, 0x6CC7B0);
+	static const CallSites screenshotSites({ 0x41B098 }, 0x42E620);
+
 	// The slot of `FinishAccumulating` in the virtual tables of NiAlphaAccumulator and
 	// NiClusterAccumulator, and the engine function that both hold.
 	constexpr DWORD ACCUMULATOR_VTABLES[] = { 0x7468D0, 0x74FB4C };
@@ -103,6 +109,33 @@ namespace mwse::native {
 	constexpr DWORD SUN_GLARE_JUMP = 0x4404FB;
 	constexpr BYTE SUN_GLARE_ON[] = { 0x74, 0x51 };
 	constexpr BYTE SUN_GLARE_OFF[] = { 0x90, 0x90 };
+
+	// The virtual table of NiDDSReader, and its slots of `ReadFile` and `DecodeHeader`.
+	constexpr DWORD DDS_READER_VTABLE = 0x751320;
+	constexpr DWORD DDS_READ_FILE_SLOT = 0x8;
+	constexpr DWORD DDS_READ_FILE = 0x708050;
+	constexpr DWORD DDS_DECODE_HEADER_SLOT = 0xC;
+	constexpr DWORD DDS_DECODE_HEADER = 0x707C10;
+
+	// The call of IDirect3DDevice8::CreateTexture in NiDX8SourceTextureData::Create. There esi is the texture data,
+	// ebx the device, ebp the converted pixel data and edx the D3DFORMAT.
+	constexpr DWORD SOURCE_TEXTURE_CREATE_CALL = 0x6BFC4B;
+	constexpr BYTE SOURCE_TEXTURE_CREATE_CODE[] = {
+		0x8D, 0x46, 0x60,       // lea eax, [esi+60h]: d3dTexture
+		0x8B, 0x0B,             // mov ecx, [ebx]
+		0x50,                   // push eax
+		0x8B, 0x46, 0x4C,       // mov eax, [esi+4Ch]: levels
+		0x6A, 0x01,             // push D3DPOOL_MANAGED
+		0x52,                   // push edx
+		0x8B, 0x56, 0x48,       // mov edx, [esi+48h]: height
+		0x6A, 0x00,             // push 0: usage
+		0x50,                   // push eax
+		0x8B, 0x46, 0x44,       // mov eax, [esi+44h]: width
+		0x52, 0x50, 0x53,       // push edx; push eax; push ebx
+		0xFF, 0x51, 0x50,       // call [ecx+50h]: CreateTexture
+	};
+	static_assert(offsetof(NI::DX8SourceTextureData, width) == 0x44);
+	static_assert(offsetof(NI::DX8SourceTextureData, d3dTexture) == 0x60);
 
 	// The two reads of the back buffer size in NiRenderer::MapWindowPointToBufferPoint, and the reads of the
 	// UI's view size that replace them.
@@ -282,6 +315,53 @@ namespace mwse::native {
 			se::memory::writeDoubleWordUnprotected(operand, reinterpret_cast<DWORD>(&frameTimerTarget));
 		}
 		return MWSE_NATIVE_OK;
+	}
+
+	static MwseNativeStatus installCameraDestroyed() {
+		return redirectCallSites("the destruction of a camera", cameraDestroySites, reinterpret_cast<DWORD>(&Dispatch::destroyCamera));
+	}
+
+	static MwseNativeStatus installRenderedTextureDestroyed() {
+		return redirectCallSites("the destruction of a rendered texture", renderedTextureDestroySites, reinterpret_cast<DWORD>(&Dispatch::destroyRenderedTexture));
+	}
+
+	static MwseNativeStatus installSourceTextureCreate() {
+		const auto code = reinterpret_cast<const BYTE*>(SOURCE_TEXTURE_CREATE_CALL);
+		if (memcmp(code, SOURCE_TEXTURE_CREATE_CODE, sizeof(SOURCE_TEXTURE_CREATE_CODE)) != 0) {
+			logChangedSite("the creation of a source texture", SOURCE_TEXTURE_CREATE_CALL);
+			return MWSE_NATIVE_BYTES_CHANGED;
+		}
+
+		BYTE patch[] = {
+			0x52,                         // push edx: format
+			0x55,                         // push ebp: pixelData
+			0x56,                         // push esi: textureData
+			0x53,                         // push ebx: device
+			0xB8, 0x00, 0x00, 0x00, 0x00, // mov eax, createSourceTexture
+			0xFF, 0xD0,                   // call eax
+			0xEB, 0x0E,                   // jmp: past the engine's call
+		};
+		static_assert(sizeof(patch) + 0x0E == sizeof(SOURCE_TEXTURE_CREATE_CODE));
+		const auto function = reinterpret_cast<DWORD>(&Dispatch::createSourceTexture);
+		memcpy(patch + 5, &function, sizeof(function));
+		se::memory::writeBytesUnprotected(SOURCE_TEXTURE_CREATE_CALL, patch, sizeof(patch));
+		return MWSE_NATIVE_OK;
+	}
+
+	static MwseNativeStatus redirectDDSReaderSlot(const char* name, DWORD slot, DWORD engineFunction, DWORD to) {
+		if (!se::memory::overrideVirtualTableEnforced(DDS_READER_VTABLE, slot, engineFunction, to)) {
+			logChangedSite(name, DDS_READER_VTABLE + slot);
+			return MWSE_NATIVE_BYTES_CHANGED;
+		}
+		return MWSE_NATIVE_OK;
+	}
+
+	static MwseNativeStatus installDDSReadFile() {
+		return redirectDDSReaderSlot("the read of a DDS file", DDS_READ_FILE_SLOT, DDS_READ_FILE, reinterpret_cast<DWORD>(&Dispatch::readDDSFile));
+	}
+
+	static MwseNativeStatus installDDSDecodeHeader() {
+		return redirectDDSReaderSlot("the header of a DDS file", DDS_DECODE_HEADER_SLOT, DDS_DECODE_HEADER, reinterpret_cast<DWORD>(&Dispatch::decodeDDSHeader));
 	}
 
 	//
@@ -642,6 +722,48 @@ namespace mwse::native {
 		return 0;
 	}
 
+	void __fastcall Dispatch::destroyCamera(void* camera, DWORD) {
+		MwseNativeCameraDestroyedV1 packet = {};
+		packet.structSize = sizeof(packet);
+		packet.camera = camera;
+		Registry::get().cameraDestroyed.fire(&packet);
+
+		reinterpret_cast<void(__thiscall*)(void*)>(cameraDestroySites.getEngineFunction())(camera);
+	}
+
+	void __fastcall Dispatch::destroyRenderedTexture(void* texture, DWORD) {
+		MwseNativeRenderedTextureDestroyedV1 packet = {};
+		packet.structSize = sizeof(packet);
+		packet.texture = texture;
+		Registry::get().renderedTextureDestroyed.fire(&packet);
+
+		reinterpret_cast<void(__thiscall*)(void*)>(renderedTextureDestroySites.getEngineFunction())(texture);
+	}
+
+	void __fastcall Dispatch::clickLoadingScreen(void* camera, DWORD, int32_t dontFinishAccumulating) {
+		Registry::get().loadingScreenClick.getFunction<MwseNativeLoadingScreenClick>()(camera, nullptr, dontFinishAccumulating);
+	}
+
+	void __fastcall Dispatch::takeScreenshot(void* renderTarget, DWORD) {
+		Registry::get().screenshot.getFunction<MwseNativeScreenshot>()(renderTarget, nullptr);
+	}
+
+	int32_t __stdcall Dispatch::createSourceTexture(IDirect3DDevice8* device, NI::DX8SourceTextureData* textureData, void* pixelData, uint32_t format) {
+		return Registry::get().sourceTextureCreate.getFunction<MwseNativeSourceTextureCreate>()(device, textureData, pixelData, format);
+	}
+
+	int32_t __stdcall Dispatch::engineCreateSourceTexture(IDirect3DDevice8* device, NI::DX8SourceTextureData* textureData, void*, uint32_t format) {
+		return device->CreateTexture(textureData->width, textureData->height, textureData->levels, 0, static_cast<D3DFORMAT>(format), D3DPOOL_MANAGED, &textureData->d3dTexture);
+	}
+
+	void* __fastcall Dispatch::readDDSFile(void* reader, DWORD, void* file, void* pixelData) {
+		return Registry::get().ddsReadFile.getFunction<MwseNativeDDSReadFile>()(reader, nullptr, file, pixelData);
+	}
+
+	uint8_t __fastcall Dispatch::decodeDDSHeader(void* reader, DWORD, void* file, uint32_t* width, uint32_t* height, void* pixelFormat, uint8_t* mipmap) {
+		return Registry::get().ddsDecodeHeader.getFunction<MwseNativeDDSDecodeHeader>()(reader, nullptr, file, width, height, pixelFormat, mipmap);
+	}
+
 	//
 	// EngineSettings
 	//
@@ -740,6 +862,8 @@ namespace mwse::native {
 		lightPlaced(MWSE_NATIVE_EVENT_LIGHT_PLACED, "the placement of a light", installLightPasses),
 		lightRemoved(MWSE_NATIVE_EVENT_LIGHT_REMOVED, "the removal of a light", installLightRemoved),
 		frameStarted(MWSE_NATIVE_EVENT_FRAME_STARTED, "the start of a frame", installFrameStarted),
+		cameraDestroyed(MWSE_NATIVE_EVENT_CAMERA_DESTROYED, "the destruction of a camera", installCameraDestroyed),
+		renderedTextureDestroyed(MWSE_NATIVE_EVENT_RENDERED_TEXTURE_DESTROYED, "the destruction of a rendered texture", installRenderedTextureDestroyed),
 		cameraRootCullShow(MWSE_NATIVE_OVERRIDE_CAMERA_ROOT_CULL_SHOW, "the cull show of a camera's root", &cameraRootCullShowSites, reinterpret_cast<DWORD>(&Dispatch::cameraRootCullShow)),
 		mapTileRead(MWSE_NATIVE_OVERRIDE_MAP_TILE_READ, "the read of a map tile", &mapTileReadSites, reinterpret_cast<DWORD>(&Dispatch::readMapTile)),
 		texturePurge(MWSE_NATIVE_OVERRIDE_TEXTURE_PURGE, "the texture purge", &texturePurgeSites, reinterpret_cast<DWORD>(&Dispatch::purgeTextures)),
@@ -751,7 +875,12 @@ namespace mwse::native {
 		fogBlob(MWSE_NATIVE_OVERRIDE_FOG_BLOB, "a blob of the fog of war", &fogBlobSites, reinterpret_cast<DWORD>(&Dispatch::drawFogBlob)),
 		lightAttachRadius(MWSE_NATIVE_OVERRIDE_LIGHT_ATTACH_RADIUS, "the light attach radius", reinterpret_cast<void*>(&Dispatch::engineLightAttachRadius), installLightPasses),
 		frameTimer(MWSE_NATIVE_OVERRIDE_FRAME_TIMER, "the frame timer", reinterpret_cast<void*>(&Dispatch::engineFrameTimer), installFrameTimer),
-		mapTileSource(MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE, "the source of a map tile", reinterpret_cast<void*>(&Dispatch::engineMapTileSource), installMapTileSource)
+		mapTileSource(MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE, "the source of a map tile", reinterpret_cast<void*>(&Dispatch::engineMapTileSource), installMapTileSource),
+		loadingScreenClick(MWSE_NATIVE_OVERRIDE_LOADING_SCREEN_CLICK, "the draw of a loading screen", &loadingScreenClickSites, reinterpret_cast<DWORD>(&Dispatch::clickLoadingScreen)),
+		screenshot(MWSE_NATIVE_OVERRIDE_SCREENSHOT, "the screenshot of the game", &screenshotSites, reinterpret_cast<DWORD>(&Dispatch::takeScreenshot)),
+		sourceTextureCreate(MWSE_NATIVE_OVERRIDE_SOURCE_TEXTURE_CREATE, "the creation of a source texture", reinterpret_cast<void*>(&Dispatch::engineCreateSourceTexture), installSourceTextureCreate),
+		ddsReadFile(MWSE_NATIVE_OVERRIDE_DDS_READ_FILE, "the read of a DDS file", reinterpret_cast<void*>(DDS_READ_FILE), installDDSReadFile),
+		ddsDecodeHeader(MWSE_NATIVE_OVERRIDE_DDS_DECODE_HEADER, "the header of a DDS file", reinterpret_cast<void*>(DDS_DECODE_HEADER), installDDSDecodeHeader)
 	{
 
 	}
@@ -969,7 +1098,7 @@ namespace mwse::native {
 	}
 
 	EventPoint* Registry::findEvent(uint32_t id) {
-		for (auto event : { &cameraTransformsUpdated, &uiConfigured, &gameIdsResolved, &accumulatorFinished, &playerCellChanged, &lightPlaced, &lightRemoved, &frameStarted }) {
+		for (auto event : { &cameraTransformsUpdated, &uiConfigured, &gameIdsResolved, &accumulatorFinished, &playerCellChanged, &lightPlaced, &lightRemoved, &frameStarted, &cameraDestroyed, &renderedTextureDestroyed }) {
 			if (event->getID() == id) {
 				return event;
 			}
@@ -978,7 +1107,7 @@ namespace mwse::native {
 	}
 
 	OverrideSlot* Registry::findOverride(uint32_t id) {
-		for (auto slot : { &cameraRootCullShow, &mapTileRead, &texturePurge, &mapCellPaint, &savePicture, &renderTargetLock, &renderTargetUnlock, &fogRender, &fogBlob, &lightAttachRadius, &frameTimer, &mapTileSource }) {
+		for (auto slot : { &cameraRootCullShow, &mapTileRead, &texturePurge, &mapCellPaint, &savePicture, &renderTargetLock, &renderTargetUnlock, &fogRender, &fogBlob, &lightAttachRadius, &frameTimer, &mapTileSource, &loadingScreenClick, &screenshot, &sourceTextureCreate, &ddsReadFile, &ddsDecodeHeader }) {
 			if (slot->getID() == id) {
 				return slot;
 			}
