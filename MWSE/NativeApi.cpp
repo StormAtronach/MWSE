@@ -266,6 +266,11 @@ namespace mwse::native {
 		return redirectCallSites("the removal of a light", lightResetSites, reinterpret_cast<DWORD>(&Dispatch::resetLightDynamicEffect));
 	}
 
+	static MwseNativeStatus installMapTileSource() {
+		// The patch of the map tiles at a cell crossing (PatchUtil.cpp) asks the slot.
+		return MWSE_NATIVE_OK;
+	}
+
 	static MwseNativeStatus installFrameTimer() {
 		for (const auto operand : FRAME_TIMER_OPERANDS) {
 			if (*reinterpret_cast<const DWORD*>(operand) != TIME_GET_TIME_IMPORT) {
@@ -633,6 +638,10 @@ namespace mwse::native {
 		return timeGetTime();
 	}
 
+	int32_t __cdecl Dispatch::engineMapTileSource(void*, int32_t, int32_t) {
+		return 0;
+	}
+
 	//
 	// EngineSettings
 	//
@@ -741,7 +750,8 @@ namespace mwse::native {
 		fogRender(MWSE_NATIVE_OVERRIDE_FOG_RENDER, "the render of the fog of war", &fogRenderSites, reinterpret_cast<DWORD>(&Dispatch::renderFogOfWar)),
 		fogBlob(MWSE_NATIVE_OVERRIDE_FOG_BLOB, "a blob of the fog of war", &fogBlobSites, reinterpret_cast<DWORD>(&Dispatch::drawFogBlob)),
 		lightAttachRadius(MWSE_NATIVE_OVERRIDE_LIGHT_ATTACH_RADIUS, "the light attach radius", reinterpret_cast<void*>(&Dispatch::engineLightAttachRadius), installLightPasses),
-		frameTimer(MWSE_NATIVE_OVERRIDE_FRAME_TIMER, "the frame timer", reinterpret_cast<void*>(&Dispatch::engineFrameTimer), installFrameTimer)
+		frameTimer(MWSE_NATIVE_OVERRIDE_FRAME_TIMER, "the frame timer", reinterpret_cast<void*>(&Dispatch::engineFrameTimer), installFrameTimer),
+		mapTileSource(MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE, "the source of a map tile", reinterpret_cast<void*>(&Dispatch::engineMapTileSource), installMapTileSource)
 	{
 
 	}
@@ -968,7 +978,7 @@ namespace mwse::native {
 	}
 
 	OverrideSlot* Registry::findOverride(uint32_t id) {
-		for (auto slot : { &cameraRootCullShow, &mapTileRead, &texturePurge, &mapCellPaint, &savePicture, &renderTargetLock, &renderTargetUnlock, &fogRender, &fogBlob, &lightAttachRadius, &frameTimer }) {
+		for (auto slot : { &cameraRootCullShow, &mapTileRead, &texturePurge, &mapCellPaint, &savePicture, &renderTargetLock, &renderTargetUnlock, &fogRender, &fogBlob, &lightAttachRadius, &frameTimer, &mapTileSource }) {
 			if (slot->getID() == id) {
 				return slot;
 			}

@@ -2540,6 +2540,43 @@ namespace mwse::patch {
 		sHoistDoneLand = true;
 	}
 
+	// When the player crosses a cell border, or arrives by a load, a door or a teleport, the engine moves the geometry of the loaded cells into the map, draws the tiles that are new, and moves the geometry back.
+	// The move waits for the first tile that the engine draws, and is left out when there is none: the tiles are all there, or a native module draws them (MWSE_NATIVE_OVERRIDE_MAP_TILE_SOURCE).
+	static bool sMapGeometryBorrowed = false;
+
+	static void __fastcall PatchOptimizeMapUpdates_WrapBorrowMapGeometry(TES3::MapController* mapController) {
+		// The engine draws all tiles of an interior.
+		sMapGeometryBorrowed = TES3::DataHandler::get()->currentInteriorCell != nullptr;
+		if (sMapGeometryBorrowed) {
+			mapController->borrowMapGeometry();
+		}
+	}
+
+	static TES3::Cell::MappingVisuals* __fastcall PatchOptimizeMapUpdates_WrapRenderCellMapTile(TES3::MapController* mapController, DWORD _EDX_, int tileY, int tileX, TES3::Cell* cell, NI::Point3 position, float northMarkerOrientation, TES3::Cell::MappingVisuals* mappingVisuals) {
+		bool drawnByModule = false;
+		if (!sMapGeometryBorrowed && TES3::MapController::willRenderCellMapTile(cell, tileY, tileX)) {
+			const auto isDrawnByModule = native::Registry::get().mapTileSource.getFunction<MwseNativeMapTileSource>();
+			drawnByModule = isDrawnByModule(cell, cell->getGridX(), cell->getGridY()) != 0;
+			if (!drawnByModule) {
+				mapController->borrowMapGeometry();
+				sMapGeometryBorrowed = true;
+			}
+		}
+
+		const auto result = mapController->renderCellMapTile(tileY, tileX, cell, position, northMarkerOrientation, mappingVisuals);
+		if (drawnByModule && result) {
+			result->coverageMask = TES3::MapController::FULL_COVERAGE;
+		}
+		return result;
+	}
+
+	static void __fastcall PatchOptimizeMapUpdates_WrapRestoreMapGeometry(TES3::MapController* mapController) {
+		if (sMapGeometryBorrowed) {
+			mapController->restoreMapGeometry();
+			sMapGeometryBorrowed = false;
+		}
+	}
+
 	//
 	// Patch: Optimize relighting of actors during cell transition.
 	// 
@@ -3684,6 +3721,16 @@ namespace mwse::patch {
 		genCallEnforced(0x420089, 0x6EB0E0, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapUpdateProperties));
 		genCallEnforced(0x420090, 0x6EB380, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapUpdateEffects));
 		genCallEnforced(0x42009E, 0x6EB000, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapUpdate));
+		// updateCellThreadLoader draws the tiles of a crossing, and purgeTextures (0x485490) all tiles at a new place.
+		for (const DWORD site : { 0x486B09, 0x4854BC }) {
+			genCallEnforced(site, 0x420DB0, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapBorrowMapGeometry));
+		}
+		for (const DWORD site : { 0x48553B, 0x486B7B, 0x486BF6, 0x486C8A, 0x486D06, 0x486D8A, 0x486DE9, 0x486E5F, 0x486EBE }) {
+			genCallEnforced(site, 0x41FEA0, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapRenderCellMapTile));
+		}
+		for (const DWORD site : { 0x486F0F, 0x485570 }) {
+			genCallEnforced(site, 0x421100, reinterpret_cast<DWORD>(&PatchOptimizeMapUpdates_WrapRestoreMapGeometry));
+		}
 
 		// Patch: Optimize relighting of actors during cell transition.
 		auto DataHandler_relightExteriorCellsAfterCross = &TES3::DataHandler::relightExteriorCellsAfterCross;

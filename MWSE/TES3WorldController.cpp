@@ -64,6 +64,33 @@ namespace TES3 {
 		mwse::native::Dispatch::unlockRenderTarget(this, 0, lockedRect, flag);
 	}
 
+	const auto TES3_MapController_borrowMapGeometry = reinterpret_cast<void(__thiscall*)(MapController*)>(0x420DB0);
+	void MapController::borrowMapGeometry() {
+		TES3_MapController_borrowMapGeometry(this);
+	}
+
+	const auto TES3_MapController_restoreMapGeometry = reinterpret_cast<void(__thiscall*)(MapController*)>(0x421100);
+	void MapController::restoreMapGeometry() {
+		TES3_MapController_restoreMapGeometry(this);
+	}
+
+	const auto TES3_MapController_renderCellMapTile = reinterpret_cast<Cell::MappingVisuals*(__thiscall*)(MapController*, int, int, Cell*, NI::Point3, float, Cell::MappingVisuals*)>(0x41FEA0);
+	Cell::MappingVisuals* MapController::renderCellMapTile(int tileY, int tileX, Cell* cell, NI::Point3 position, float northMarkerOrientation, Cell::MappingVisuals* mappingVisuals) {
+		return TES3_MapController_renderCellMapTile(this, tileY, tileX, cell, position, northMarkerOrientation, mappingVisuals);
+	}
+
+	bool MapController::willRenderCellMapTile(const Cell* cell, int tileY, int tileX) {
+		if (cell == nullptr || tileY < 0 || tileY > 2 || tileX < 0 || tileX > 2) {
+			return false;
+		}
+		if (cell->mappingVisuals == nullptr) {
+			return true;
+		}
+		const auto placeCoverage = reinterpret_cast<const unsigned char*>(0x777748);
+		const unsigned short needed = placeCoverage[3 * tileY + tileX];
+		return (cell->mappingVisuals->coverageMask & needed) != needed;
+	}
+
 	const auto TES3_WorldControllerRenderTarget_getFogOfWarPixel = reinterpret_cast<unsigned char(__thiscall*)(WorldControllerRenderTarget*, NI::Pointer<NI::RenderedTexture>, float, float)>(0x42FE20);
 	unsigned char WorldControllerRenderTarget::getFogOfWarPixel(NI::Pointer<NI::RenderedTexture> texture, float worldX, float worldY) {
 		return TES3_WorldControllerRenderTarget_getFogOfWarPixel(this, texture, worldX, worldY);

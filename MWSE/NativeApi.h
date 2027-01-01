@@ -153,6 +153,10 @@ namespace mwse::native {
 		// The frame timer: the target of the four uses of the engine's `timeGetTime`.
 		static uint32_t __stdcall frameTimer();
 		static uint32_t __stdcall engineFrameTimer();
+
+		// The source of a map tile: the engine draws it. The places that ask are a patch of MWSE
+		// (PatchUtil.cpp), which is there without an owner too.
+		static int32_t __cdecl engineMapTileSource(void* cell, int32_t gridX, int32_t gridY);
 	};
 
 	// The requests that change a value in the engine's code: the light limit of a node, the
@@ -212,6 +216,7 @@ namespace mwse::native {
 		OverrideSlot fogBlob;
 		OverrideSlot lightAttachRadius;
 		OverrideSlot frameTimer;
+		OverrideSlot mapTileSource;
 		UIScale uiScale;
 		EngineSettings engineSettings;
 		MgeApiLink mgeApiLink;

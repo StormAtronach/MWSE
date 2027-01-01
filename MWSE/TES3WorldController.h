@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TES3Defines.h"
+#include "TES3Cell.h"
 #include "TES3UIDefines.h"
 #include "TES3UIVector.h"
 
@@ -118,6 +119,30 @@ namespace TES3 {
 		static void endFogCache();
 	};
 	static_assert(sizeof(WorldControllerRenderTarget) == 0x84, "TES3::WorldControllerRenderTarget failed size validation");
+
+	// The local map: the grid of its tiles, and the nodes that the cells' geometry moves into while tiles are drawn.
+	struct MapController {
+		// The coverage of a tile drawn with all eight neighbours loaded. The engine does not draw such a tile again.
+		static constexpr unsigned short FULL_COVERAGE = 0x1FF;
+
+		MapController() = delete;
+		~MapController() = delete;
+
+		//
+		// Other related this-call functions.
+		//
+
+		void borrowMapGeometry();
+		void restoreMapGeometry();
+		Cell::MappingVisuals* renderCellMapTile(int tileY, int tileX, Cell* cell, NI::Point3 position, float northMarkerOrientation, Cell::MappingVisuals* mappingVisuals);
+
+		//
+		// Custom functions.
+		//
+
+		// True when the engine draws the tile of an exterior cell at this place of the grid: the cell has no tile yet, or its tile was drawn with fewer neighbours loaded.
+		static bool willRenderCellMapTile(const Cell* cell, int tileY, int tileX);
+	};
 
 	struct MouseController {
 		NI::Object* cursors[5];
