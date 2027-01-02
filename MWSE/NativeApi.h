@@ -3,6 +3,10 @@
 #include "MWSENativeApi.h"
 #include "NIDefines.h"
 
+namespace NI {
+	struct DX8SourceTextureData;
+}
+
 namespace mwse::native {
 	// The calls of an engine function at its call sites. MWSE redirects all of them or none.
 	class CallSites {
@@ -157,6 +161,22 @@ namespace mwse::native {
 		// The source of a map tile: the engine draws it. The places that ask are a patch of MWSE
 		// (PatchUtil.cpp), which is there without an owner too.
 		static int32_t __cdecl engineMapTileSource(void* cell, int32_t gridX, int32_t gridY);
+
+		// The destruction of a camera and of a rendered texture: the event, then the engine
+		// function.
+		static void __fastcall destroyCamera(void* camera, DWORD unused);
+		static void __fastcall destroyRenderedTexture(void* texture, DWORD unused);
+
+		static void __fastcall clickLoadingScreen(void* camera, DWORD unused, int32_t dontFinishAccumulating);
+		static void __fastcall takeScreenshot(void* renderTarget, DWORD unused);
+
+		// The Direct3D texture of a source texture.
+		static int32_t __stdcall createSourceTexture(IDirect3DDevice8* device, NI::DX8SourceTextureData* textureData, void* pixelData, uint32_t format);
+		static int32_t __stdcall engineCreateSourceTexture(IDirect3DDevice8* device, NI::DX8SourceTextureData* textureData, void* pixelData, uint32_t format);
+
+		// The two slots of the virtual table of NiDDSReader.
+		static void* __fastcall readDDSFile(void* reader, DWORD unused, void* file, void* pixelData);
+		static uint8_t __fastcall decodeDDSHeader(void* reader, DWORD unused, void* file, uint32_t* width, uint32_t* height, void* pixelFormat, uint8_t* mipmap);
 	};
 
 	// The requests that change a value in the engine's code: the light limit of a node, the
@@ -205,6 +225,8 @@ namespace mwse::native {
 		EventPoint lightPlaced;
 		EventPoint lightRemoved;
 		EventPoint frameStarted;
+		EventPoint cameraDestroyed;
+		EventPoint renderedTextureDestroyed;
 		OverrideSlot cameraRootCullShow;
 		OverrideSlot mapTileRead;
 		OverrideSlot texturePurge;
@@ -217,6 +239,11 @@ namespace mwse::native {
 		OverrideSlot lightAttachRadius;
 		OverrideSlot frameTimer;
 		OverrideSlot mapTileSource;
+		OverrideSlot loadingScreenClick;
+		OverrideSlot screenshot;
+		OverrideSlot sourceTextureCreate;
+		OverrideSlot ddsReadFile;
+		OverrideSlot ddsDecodeHeader;
 		UIScale uiScale;
 		EngineSettings engineSettings;
 		MgeApiLink mgeApiLink;
